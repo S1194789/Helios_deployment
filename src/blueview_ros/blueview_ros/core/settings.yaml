@@ -1,0 +1,149 @@
+
+raw :
+  loc : './data' #C:\\Users\\HYEJOO KWON\\.vscode\\Ensta\\data
+#2250 10m 450 500 , 1070-1110, 1700,1795
+  #bin_fic : 'ellipse_27_Mar_2026_11-25-22.bin' 
+  #txt_fic : 'time_27_Mar_2026_11-25-22.txt'
+  #son_fic : 'Mar_27_2026_112524_2.son'
+
+  # 2250 perpendicular 10m range lateral 4m 650-830
+  #bin_fic : 'ellipse_24_Mar_2026_16-34-56.bin'
+  #txt_fic : 'time_24_Mar_2026_16-34-56.txt' #'time_24_Mar_2026_16-34-56.txt' #
+  #son_fic : 'Mar_24_2026_163458.son'
+
+  # 900 20m for magnaetic 900-950, 1120 -1160 노말 키고 모자이크 키고 매우 잘됨  공백없음
+  #bin_fic : 'ellipse_24_Mar_2026_12-36-10.bin'
+  #txt_fic : 'time_24_Mar_2026_12-36-10.txt'
+  #son_fic : 'Mar_24_2026_123613_2.son'
+
+# 2250 10m for magnetic 600 - 650 3m 이내에 케이블 보임
+# 모자이크 안되는데 노말은 잘됨 매우 잘됨 공백 없음 
+  #bin_fic : 'ellipse_24_Mar_2026_13-03-18.bin'
+  #txt_fic : 'time_24_Mar_2026_13-03-18.txt'
+  #son_fic : 'Mar_24_2026_130321_2.son'
+  
+# 250-350, 1120,1150
+  bin_fic : 'ellipse_19_Jan_2026_15-54-30.bin'
+  txt_fic : 'time_19_Jan_2026_15-54-30.txt' #'time_24_Mar_2026_16-34-56.txt' #
+  son_fic : 'Jan_19_2026_155501_1.son'
+
+  iping_deb_ProV: 250       # 시작 핑 인덱스 (동기화 후 0-indexed)
+  iping_fin_ProV: 350        # 끝 핑 (-1 또는 'end': 마지막까지)
+  pas: 1                     # 핑 스텝
+  lib_path: './data' # 'C:\\Users\\HYEJOO KWON\\.vscode\\Ensta\\pysonars-master\\blueview\\libbvtsdk.so.3.5.0'   # BlueView SDK 동적 라이브러리 경로
+  head_index:  
+                # BlueView 헤드 인덱스 (비워두면 자동)
+# 0. geo-converter.py
+geographic:
+  epsg: 4326       # WGS84
+  hemisphere: 326   # North Hemispere UTM is 326, south hemisphere UTM is 327
+  zone: 30      # UTM zone (1-60), 30 for Brest
+
+
+# 1. [sources/blueview_file.py] - Data loading parameters
+source:
+  loc_HDF5: './data' #"C:/Users/HYEJOO KWON/.vscode/Ensta/data"
+  fic_HDF5: "Jan_19_2026_155501_1_0_blw.h5"
+  #fic_HDF5: "Mar_24_2026_130321_0_blw.h5"
+  #450-500 1070-1110, 1700-1795
+  #fic_HDF5: "Mar_27_2026_112524_2_0_blw.h5"
+  iping_deb_ProV: 1070          # start ping
+  iping_fin_ProV: 1110         # end ping (-1 or "end": 마지막까지)
+  pas: 1                       # ping step
+  datasets:               # HDF5 dataset names
+    waterfall: "waterfall"
+    config: "config"
+    beams: "beams"
+    motion: "motion"
+
+# 2. [processing/navigation.py] - 위치 및 자세 보정
+navigation:
+  type_nav: 1                  # 1: HDF5 내부, 2: 외부 파일
+  zoneUTM: 30
+  latlonCable:
+    # B의 lon이 A보다 커야 (덜 음수, 더 동쪽) latlonCable:
+    # [lat_A, lon_A]
+    # [lat_B, lon_B]
+    # 24 1236
+    #- [48.492300727073, -4.504035904505] # Point A
+    #- [48.492294823286, -4.504128176035] # Point B
+    #24 1303
+    #- [48.492098923342, -4.504066585532] # Point A
+    #- [48.492090565225, -4.504112298544] # Point B
+    # Point A
+    # Point Bq 짧은 케이블
+    - [48.4921072072, -4.5041541583]
+    - [48.4920716606, -4.5036511315]
+    # raw data, hdf5 보정용
+    #- [48.4921072072, -4.5041541583] # 왼쪽위 [48.4920922072, -4.5037541583] A
+    #- [48.492036114, -4.5031481046] # 오른쪽아래[48.4921046114, -4.5041481046] B
+    # hdf5
+    #- [48.4920922072, -4.5037541583]
+    #- [48.4921046114, -4.5041481046]
+  bras_levier: 0.7             # 레버암 거리 (m)
+  iflag_levier: 1              # 1: 적용, 0: 미적용
+  biais_cap: 0                 # 헤딩 바이어스
+  delta_cap_FLS:  10 # 10 #93          # 소나 장착 오프셋
+  flag_filtre: 0               # 항법 필터 적용 여부
+
+# 3. [processing/polar.py] - 부채꼴 변환 (cree_eventail_fls_reg)
+polar:
+  theta_ouv: 130               # 소나 총 각도
+  offset: 0.2                  # 시작 오프셋 (m)
+  range_tot: 10                # 최대 거리 (m)
+  flag_theta_irregulier: 0     # 0: 정규(BlueView), 1: 비정규
+  resol: 0.05                  # 해상도 (dx, dy 계산용)
+
+# 4. [processing/normalization.py] - 이미지 밝기 보정
+normalization:
+  flag_norm_globale: 1
+  loc_norm_globale: "./data" # "C:\\Users\\HYEJOO KWON\\.vscode\\Ensta\\data"
+  #fic_norm_globale: "Mar_24_2026_123613_2_0_blw_polaire_ping1a1782.mat"
+  #fic_norm_globale: "Mar_24_2026_130321_2_0_blw_polaire_ping1a1726.mat"
+  fic_norm_globale: "Jan_19_2026_154255_1_0_blw_polaire_ping1a1255.mat"
+  #fic_norm_globale: "Mar_27_2026_112524_2_0_blw_polaire_ping1a1795.mat"
+  type_img: 0                  # 0: nat, 1: dB, 2: centibel
+  fact_t_img: 1                # 로그 변환 보정 계수
+
+# 5. [processing/mosaic.py] - 지도 생성 및 버퍼 관리
+mosaic:
+  flag_FLS_mos: 1           # 1: 생성, 0: 로드
+  flag_polar: 1
+  blend_mode: 'average'          # 'max': 고선명(MIP), 'average': 노이즈 제거
+  Nping_mos: 10             # 모자이크 윈도우 크기
+  dist_min_sonar: 3            # 지도상 근거리 노이즈 제거 (m)
+  dist_max_sonar: -1           # -1: 전체 사거리 사용
+  flag_rotate_cable: 1        # 케이블 방향 회전 여부
+  cap_cable: "auto"            # 회전 각도 (숫자 또는 "auto")
+  icrop_mos: 1                 # 외곽 자르기 여부
+  opt_reduit_img_detec: 1      # 탐지 영역 제한 여부 (MATLAB: opt_reduit_img_detec)
+  dist_min_detec: 5            # 탐지 제외 근거리 (m)  (MATLAB: dist_min_detec)
+  dist_max_detec: 10           # 탐지 한계 원거리 (m)  (MATLAB: dist_max_detec)
+  loc_save: "./save_temp/pour_mos"
+  pas : 1
+
+# 6. [detection/cable_detector.py] - 케이블 탐지 알고리즘
+detection:
+  seuil_aires: 300 #300             # 최소 면적 (pixels^2)
+  val_quantile: 0.97 #0.97           # 임계값 계산용 퀀타일
+  type_seuil: "quantile"       # 'quantile' 또는 'endur'
+  loc_cable: './data' #"C:\\Users\\HYEJOO KWON\\.vscode\\Ensta\\data"
+  fic_cable: "Jul_28_2024_80835_10_polaire_ping381a399_cableSynthe_v5.mat"
+
+# 7. [tracking/cable_tracker.py] - 칼만 필터 및 추적
+tracking:
+  delta_err: 7 #10                # 최대 허용 오차
+  dep_th: 10                    # 이론적 최대 이동량
+  seuil_y_detec: 0.5             # 최초 탐지 허용 오차 (m)
+  seuil_y_fin_detec: 3         # 탐지 종료 근접 거리 (m)
+  delta_range_y_max_detec: 3   # 탐지 시작 지점 오프셋
+
+# 8. [visualization/viz_manager.py] - 화면 출력 및 UI
+visualization:
+  flag_map: 0
+  caxis_lim: [0, 3000]         # 밝기 대비 범위
+  flag_affich_detec_init: 1    # 초기 결과 표시
+  flag_affich_detec_fin: 1     # 최종 결과 표시
+  PosFig: [1, 49, 1536, 740.8] # 창 위치/크기 
+  colormap: "sand"           
+  sand_mat_path: './data/sand3.mat' #"C:\\Users\\HYEJOO KWON\\.vscode\\Ensta\\data\\sand3.mat"

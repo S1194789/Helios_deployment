@@ -1,0 +1,16 @@
+#pip install -r requirements.txt
+# .\.venv\Scripts\activate
+#deactivate
+numpy
+scipy
+opencv-python
+matplotlib
+scikit-image
+imageio
+imageio-ffmpeg
+pandas
+pyproj
+h5py
+tqdm
+pyyaml
+python-box
