@@ -8,14 +8,14 @@ class GnssNode(Node):
     def __init__(self):
         super().__init__('gnss_node')
         
-        # 1. subscribe (/bin3)
+        # ----- 1. subscribe (/bin3) -----
         self.subscription_bin3 = self.create_subscription(
             Binary3,
             '/bin3',
             self.bin3_callback,
             10)
             
-        # 2. publish gnss info
+        # ----- 2. publish gnss info -----
         self.gnss_pub = self.create_publisher(GnssInfo, 'gnss/info', 10)
         self.get_logger().info('GNSS Bridge Node (Binary3 -> GnssInfo) Started')
 
@@ -31,7 +31,8 @@ class GnssNode(Node):
         g_msg.latitude = msg.latitude
         g_msg.longitude = msg.longitude
         
-        # heading correction
+        
+        # heading correction --> publish yaw
         cap = msg.heading - 90.0
         if cap > 180.0:
             cap -= 360.0
@@ -40,7 +41,12 @@ class GnssNode(Node):
         
         g_msg.yaw = float(cap)
         
-        # publish
+        # velocity (fill with 0.0 as default)
+        g_msg.vn = 0.0
+        g_msg.ve = 0.0
+        g_msg.vd = 0.0 # <ㅡ need to fix !!!!!!!!!!!!!!!!!!!!!!1
+        
+        # ----- 3. publish -----
         self.gnss_pub.publish(g_msg)
 
 def main(args=None):

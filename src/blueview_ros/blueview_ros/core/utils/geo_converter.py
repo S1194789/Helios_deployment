@@ -21,45 +21,43 @@ class GeoConverter:
         )
 
     def ll2utm(self, lat, lon):
-
         x, y = self.transformer.transform(lon, lat, direction = 'FORWARD')
         return x,y
 
     def utm2ll(self, x, y):
         lon, lat = self.transformer.transform(x,y,direction = 'INVERSE')
         return lat, lon
-# geo referencing step : get_utim_img and get_cable_img
+
+    # ---- mosaic image → UTM vector conversion ----
     def get_utm_img(self, lims_mos, img_full_shape, iping, x_FLS, y_FLS, dx):
         """
-        mosaic image to UTM vector
+        lims_mos : [imini, imaxi, jmini, jmaxi] (Python 0-indexed)
         """
         H, W = img_full_shape
         x_UTM_tout = (np.linspace(-W / 2.0, W / 2.0, W) * dx
-                      + float(x_FLS[iping]))                               
+                      + float(x_FLS[iping]))
         y_UTM_tout = (np.linspace(-H / 2.0, H / 2.0, H) * dx
-                      + float(y_FLS[iping]))                               
+                      + float(y_FLS[iping]))
         imini, imaxi, jmini, jmaxi = lims_mos
         
-        x_utm_img  = x_UTM_tout[jmini : jmaxi]                             
-        y_utm_img  = y_UTM_tout[H - imaxi : H - imini]                     
+        x_utm_img  = x_UTM_tout[jmini : jmaxi]
+        y_utm_img  = y_UTM_tout[H - imaxi : H - imini]
         return x_utm_img, y_utm_img
 
+    # ---- cable UTM coordinate → image range filtering ----
     def get_cable_img(self, x_utm_cable, y_utm_cable, x_utm_img, y_utm_img):
-        """
-        cable UTM coordinate to image range filtering
-        """
-        x_cable_ds = x_utm_cable - float(np.min(x_utm_img))               
-        y_cable_ds = y_utm_cable - float(np.min(y_utm_img))               
-        x_maxi     = float(np.max(x_utm_img) - np.min(x_utm_img))        
-        y_maxi     = float(np.max(y_utm_img) - np.min(y_utm_img))         
+       
+        x_cable_ds = x_utm_cable - float(np.min(x_utm_img))
+        y_cable_ds = y_utm_cable - float(np.min(y_utm_img))
+        x_maxi     = float(np.max(x_utm_img) - np.min(x_utm_img))
+        y_maxi     = float(np.max(y_utm_img) - np.min(y_utm_img))
         ind_cable  = np.where(
             (x_cable_ds >= 0.0) & (x_cable_ds <= x_maxi) &
             (y_cable_ds >= 0.0) & (y_cable_ds <= y_maxi)
-        )[0]                                                               
-        return ind_cable, x_cable_ds[ind_cable], y_cable_ds[ind_cable]    
+        )[0]
+        return ind_cable, x_cable_ds[ind_cable], y_cable_ds[ind_cable]
 
-
-# before geo referencing, reverse the img if the flag_rotate == 1
+    # ---- before geo referencing, reverse the img if the flag_rotate == 1 ----
     def reverse_rotate_to_geo(self, lims_mos, img_full_shape, c, img_det_mask, img_son_display, img_det_display, cap_cable):
         from processing.mosaic import imrotate
         H_full, W_full = img_full_shape

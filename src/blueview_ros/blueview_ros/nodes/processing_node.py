@@ -13,7 +13,7 @@ from std_msgs.msg import Header
 # ROS 2 custom messages
 from blueview_msg.msg import SonarInfo, GnssInfo, SonarResult
 
-# 1. core module path
+# 1. core path
 CORE_PATH = str(Path(__file__).parent.parent / "core")
 if CORE_PATH not in sys.path:
     sys.path.append(CORE_PATH)
@@ -26,20 +26,20 @@ class ProcessingNode(Node):
     def __init__(self):
         super().__init__('blueview_processing_node')
         
-        # --- [1. algorithm engine initialization] ---
+        # 1. initialize
         self.get_logger().info("[Processing Node] Initializing...")
         self.processor = RealtimePipeline(cfg_data)
         
-        # --- [2. subscription and synchronization] ---
+        # 2. subscriber
         self.sonar_sub = Subscriber(self, SonarInfo, 'sonar/info')
         self.gnss_sub = Subscriber(self, GnssInfo, 'gnss/info')
-        
+        # 3. syncronize
         self.ts = ApproximateTimeSynchronizer(
             [self.sonar_sub, self.gnss_sub], queue_size=30, slop=0.5
         )
         self.ts.registerCallback(self.sync_callback)
         
-        # --- [3. result and visualization publisher] ---
+        # 4. publisher
         self.result_pub    = self.create_publisher(SonarResult, 'sonar/result', 10)
         self.mosaic_pub    = self.create_publisher(Image, 'sonar/result/mosaic', 10)
         self.detection_pub = self.create_publisher(Image, 'sonar/result/detection', 10)
@@ -60,7 +60,7 @@ class ProcessingNode(Node):
 
     def sync_callback(self, sonar_msg: SonarInfo, gnss_msg: GnssInfo):
         try:
-            # [Step 1] input data formatting
+            # ----- 1. input data formatting -----
             img_raw = np.array(sonar_msg.data, dtype=np.float32).reshape(
                 sonar_msg.nbrange, sonar_msg.nbvoies
             )
@@ -82,23 +82,26 @@ class ProcessingNode(Node):
             nav_data = {
                 'lat_ROV': gnss_msg.latitude,
                 'lon_ROV': gnss_msg.longitude,
-                'cap_ROV': gnss_msg.yaw
+                'cap_ROV': gnss_msg.yaw,
+                'vn_ROV':  gnss_msg.vn,
+                've_ROV':  gnss_msg.ve,
+                'vd_ROV':  gnss_msg.vd
             }
 
-            # [Step 2] core logic execution
+            # ----- 2. processing -----
             res = self.processor.process_ping(info, frame, nav_data)
 
             if res is None:  # fill buffer
                 return
 
-            # [Step 3] result message formatting and publishing
+            # ----- 3. result message -----
             res_msg = SonarResult()
             res_msg.header          = sonar_msg.header
             res_msg.header.frame_id = "sonar_link"
-
+            #img 
             res_msg.mosaic    = self.ndarray_to_image(res['img_son_display'], res_msg.header)
             res_msg.detection = self.ndarray_to_image(res['img_det_display'], res_msg.header)
-
+            # data
             res_msg.iping   = int(res['iping'])
             res_msg.ddmin   = float(res['ddmin'])
             res_msg.flag_ok = int(res['flag_OK'])
@@ -119,7 +122,7 @@ class ProcessingNode(Node):
             res_msg.yaw_fls = float(res['yaw_fls'])
             res_msg.lat_cable = float(res.get('lat_cable', 0.0))
             res_msg.lon_cable = float(res.get('lon_cable', 0.0))
-
+            # ----- 4. publish -----
             self.result_pub.publish(res_msg)
             self.mosaic_pub.publish(res_msg.mosaic)
             self.detection_pub.publish(res_msg.detection)
@@ -128,7 +131,7 @@ class ProcessingNode(Node):
             # v_h = float(np.sqrt(gnss_msg.vn**2 + gnss_msg.ve**2))  # 수평속도 m/s
             # dx  = float(sonar_msg.dx) if sonar_msg.dx > 0 else 0.05
             # T_sec = 1.0
-            # travel = v_h * T_sec  
+            # travel = v_h * T_sec 
             # self.get_logger().info(
             #         f"[dx velocity] travel={travel:.4f}m, dx={dx:.4f}m "
             #         f"(v={v_h:.3f}m/s, T={T_sec*1000:.1f}ms)"

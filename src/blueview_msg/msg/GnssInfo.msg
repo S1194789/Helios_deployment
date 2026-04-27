@@ -12,9 +12,9 @@ float64 longitude
 float32 yaw
 
 # 3. (Velocity)
-#float32 vn
-#float32 ve
-#float32 vd
+float32 vn
+float32 ve
+float32 vd
 
 # 4. (Status & Accuracy)
 #uint32 nav_status

@@ -1,4 +1,12 @@
 # main_realtime.py
+"""
+main_realtime.py — 프로파일러 통합 버전
+
+변경점:
+  - utils.profiler.PipelineProfiler 추가
+  - process_ping() 각 단계에 start/end/commit 삽입
+  - 기존 time.time() 프린트 제거
+"""
 
 import numpy as np
 from pathlib import Path
@@ -39,7 +47,7 @@ class RealtimePipeline:
         self.idetec     = 0
         self.iping      = 0
 
-        # ── time checker ─────────────────────────────────────────────────
+        # ----- 1. time profiler -----
         self.profiler = PipelineProfiler()
 
     def _dist_min_max(self, info):
@@ -63,7 +71,7 @@ class RealtimePipeline:
 
         img = frame.img.copy()
         
-        # [Range Filter] dist_min_sonar, dist_max_sonar 
+        # apply dist_min_sonar, dist_max_sonar
         dist_min_idx, dist_max_idx = self._dist_min_max(info)
         img[:dist_min_idx, :] = 0.0
         img[dist_max_idx :, :] = 0.0
@@ -93,14 +101,14 @@ class RealtimePipeline:
 
     def process_ping(self, info, frame, nav_data):
 
-        # ── Pipeline init ───────────────────────────────────────
+        # ----- init pipeline -----
         if self.pipeline is None:
             class MockSrc:
                 def __init__(self, info):
                     self.info = info
             self.pipeline = ProcessPipeline(self.cfg, self.normalizer, MockSrc(info))
 
-        # ── nav data ────────────────────────────────────────────────
+        # ----- 1. nav data -----
         lat_ROV_val = np.array([float(nav_data['lat_ROV'])])
         lon_ROV_val = np.array([float(nav_data['lon_ROV'])])
         cap_ROV_val = float(nav_data['cap_ROV'])
@@ -115,7 +123,7 @@ class RealtimePipeline:
         self.y_FLS_history.append(curr_y_FLS)
         self.cap_ROV_history.append(cap_ROV_val)
 
-        # ── [1] PREPROCESS ─────────────────────────────────────────────
+        # ----- 2. preprocess -----
         self.profiler.start('total')
         self.profiler.start('preprocess')
 
@@ -123,21 +131,21 @@ class RealtimePipeline:
 
         self.profiler.end('preprocess')
 
-        # sliding window
+        # ----- 3. sliding shift -----
         for iii in range(self.Nping_mos - 1):
             self.img_FLS_tout[iii]      = self.img_FLS_tout[iii + 1]
             self.img_FLS_mask_tout[iii] = self.img_FLS_mask_tout[iii + 1]
         self.img_FLS_tout[-1]      = img_FLS
         self.img_FLS_mask_tout[-1] = img_FLS_mask
 
-        # fill buffer
+        # ----- 4. buffer filling -----
         if self.iping < self.Nping_mos - 1:
             self.iping += 1
             return None
 
         self.idetec += 1
 
-        # ── depx_cum ───────────────────────────────────────────────────
+        # ----- 5. depx_cum -----
         dx_val = info.dx if info.dx > 1e-6 else self.cfg.polar.resol
         dy_val = info.dy if info.dy > 1e-6 else self.cfg.polar.resol
 
@@ -151,13 +159,14 @@ class RealtimePipeline:
         cap_ROV_seg  = hist_cap
         cap_cable    = self.nav_proc._cap_cable(np.array(self.cfg.navigation.latlonCable))
 
-        # ── [2] MOSAIC ─────────────────────────────────────────────────
+        # ----- 6. mosaic -----
         self.profiler.start('mosaic')
 
         (img_det_display, img_det_mask, img_son_display,
-         self.img_FLS_tout, self.img_FLS_mask_tout,
-         lims_mos, img_full_shape,
-         apex_list, apex_col_mean, apex_row_mean, img_before_crop) = self.pipeline.update(
+        self.img_FLS_tout, self.img_FLS_mask_tout,
+        lims_mos, img_full_shape,
+        apex_list, apex_col_mean, apex_row_mean, img_before_crop,
+        img_polar, img_polar_mask, theta_min, theta_max, r_max) = self.pipeline.update(
             self.img_FLS_tout, self.img_FLS_mask_tout,
             0, self.Nping_mos - 1,
             depx_cum_seg, depy_cum_seg,
@@ -167,14 +176,14 @@ class RealtimePipeline:
         self.profiler.end('mosaic')
         print(f"[debug] img_det_mask nonzero={np.count_nonzero(img_det_mask)}, img shape={img_det_display.shape}")
 
-        # ── [3] DETECT ─────────────────────────────────────────────────
+        # ----- 7. detect -----
         self.profiler.start('detect')
 
         cc2, bb2, C_maxi, c, seuil = self.detector.detect(img_det_display, img_det_mask)
 
         self.profiler.end('detect')
 
-        # ── reverse rotate ────────────────────────────────────────────────────
+        # ----- 8. reverse rotate -----
         if self.flag_rotate_cable == 1:
             c_geo, det_mask_geo, son_geo, det_geo, lims_mos = self.geo.reverse_rotate_to_geo(
                 lims_mos, img_full_shape, c, img_det_mask, img_son_display, img_det_display, cap_cable
@@ -184,7 +193,7 @@ class RealtimePipeline:
             img_det_display = det_geo
             c = c_geo
 
-        # ── georeferencing ───────────────────────────────────────────────
+        # ----- 9. georeferencing -----
         x_ref_window = np.array(self.x_FLS_history[-self.Nping_mos:])
         y_ref_window = np.array(self.y_FLS_history[-self.Nping_mos:])
 
@@ -201,7 +210,7 @@ class RealtimePipeline:
             x_utm_cable, y_utm_cable, x_utm_img, y_utm_img
         )
 
-        # ── [4] TRACK ─────────────────────────────────────────────────
+        # ----- 10. track -----
         self.profiler.start('track')
 
         ddmin_res, _, iddmin, delta_y_cable = self.nav_proc._cable_sonar_distance(
@@ -225,22 +234,23 @@ class RealtimePipeline:
         self.profiler.end('track')
         self.profiler.end('total')
 
-        # ── profiler commit ────────────────────────────────────────────
+        # ----- 11. time profiler commit -----
         self.profiler.commit(self.iping)
 
-        # 10 ping per report
+        # ----- 12. terminal output -----
         if self.iping % 10 == 0:
             self.profiler.report()
 
-        # ── rest of logic ───────────────────────────────────────────
+        # ----- 13. prev_ddmin update -----
         self.prev_ddmin = curr_ddmin
         self.iping     += 1
 
+        # ----- 14. history update -----
         self.x_FLS_history.pop(0)
         self.y_FLS_history.pop(0)
         self.cap_ROV_history.pop(0)
 
-        # ── KML accumulation + lat/lon conversion ────────────────────────────────────
+        # ----- 15. KML accumulation + lat/lon conversion -----
         lat_detec = 0.0
         lon_detec = 0.0
         Centre_encours = result_tracker.temp
@@ -250,7 +260,7 @@ class RealtimePipeline:
                 y_enc = float(Centre_encours[ii, 1]) * info.dx
                 self.x_utm_detec.append(x_enc + float(x_utm_img[0]))
                 self.y_utm_detec.append(-y_enc + float(y_utm_img[-1]))
-            # last detected point lat/lon conversion
+            # ----- last detection point lat/lon conversion -----
             lats_pt, lons_pt = self.geo.utm2ll(
                 np.array([self.x_utm_detec[-1]]),
                 np.array([self.y_utm_detec[-1]])
@@ -277,8 +287,8 @@ class RealtimePipeline:
             'y_fls'          : curr_y_FLS,
             'yaw_fls'        : cap_ROV_val,
             'dx'             : info.dx,
-            'lat_cable'      : lat_detec,   # detected cable latitude (valid only when flag_OK==1)
-            'lon_cable'      : lon_detec,   # detected cable longitude (valid only when flag_OK==1)
+            'lat_cable'      : lat_detec,   # ----- last detection point lat/lon conversion -----
+            'lon_cable'      : lon_detec,   # ----- last detection point lat/lon conversion -----
         }
 
     def save_kml(self, path: str):
@@ -300,7 +310,4 @@ class RealtimePipeline:
             f.write('</Document>\n</kml>\n')
         print(f"[KML] {len(lats)} detections → {path}")
 
-    def save_profile(self, path: str = '/tmp/pipeline_profile.csv'):
-        """CSV 저장 + 터미널 최종 리포트"""
-        self.profiler.report()
-        self.profiler.save_csv(path)
+  

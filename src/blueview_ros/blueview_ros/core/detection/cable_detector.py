@@ -85,12 +85,15 @@ class CableDetector:
         img32  = img_FLS.astype(np.float32)
         kern32 = cable_conv.astype(np.float32)
 
-        c1 = cv2.filter2D(img32, -1, kern32,
-                          borderType=cv2.BORDER_REPLICATE)
-        c2 = cv2.filter2D(img32, -1, np.flip(kern32).copy(),
-                          borderType=cv2.BORDER_REPLICATE)
+        # c1 = cv2.filter2D(img32, -1, kern32,
+        #                   borderType=cv2.BORDER_REPLICATE)
+        # c2 = cv2.filter2D(img32, -1, np.flip(kern32).copy(),
+        #                   borderType=cv2.BORDER_REPLICATE)
 
-        c = np.abs(c2 - c1)
+        # c = np.abs(c2 - c1)
+        # c = c[pad_h:pad_h + H_init, pad_w:pad_w + W_init]
+        kern_diff = np.flip(kern32).copy() - kern32
+        c = np.abs(cv2.filter2D(img32, -1, kern_diff, borderType=cv2.BORDER_REPLICATE))
         c = c[pad_h:pad_h + H_init, pad_w:pad_w + W_init]
 
         return c
@@ -145,7 +148,7 @@ class CableDetector:
         return cc2, bb2, C_maxi, seuil
 
     # ------------------------------------------------------------------ #
-    # 4. polar → cartesian 역변환 + crop 보정
+    # 4. polar → cartesian inverse transform + crop correction
     # ------------------------------------------------------------------ #
 
     def _polar_to_cartesian(self, cc2_polar, apex_col, apex_row, dx,

@@ -27,7 +27,7 @@ class VisualizationNode(Node):
             zoom_margin=3.0,
             flag_map=cfg.visualization.flag_map
         )
-        self.is_drawing = False
+        self.init_draw = False
 
         self.info_sub   = Subscriber(self, SonarInfo,   'sonar/info')
         self.result_sub = Subscriber(self, SonarResult, 'sonar/result')
@@ -37,22 +37,18 @@ class VisualizationNode(Node):
         )
         self.ts.registerCallback(self.sync_callback)
 
-
-    def imgmsg_to_numpy(self, msg: Image):
-        return np.frombuffer(msg.data, dtype=np.float32).reshape(msg.height, msg.width)
-
     def sync_callback(self, info_msg: SonarInfo, res_msg: SonarResult):
-        if self.is_drawing:
+        if self.init_draw:
             return
 
         try:
-            self.is_drawing = True
-            t0 = time.perf_counter()
+            self.init_draw = True
+            # t0 = time.perf_counter()
 
-            img_mos = self.imgmsg_to_numpy(res_msg.mosaic)   if res_msg.mosaic.data   else None
-            img_det = self.imgmsg_to_numpy(res_msg.detection) if res_msg.detection.data else None
+            img_mos = np.frombuffer(res_msg.mosaic.data, dtype=np.float32).reshape(res_msg.mosaic.height, res_msg.mosaic.width) if res_msg.mosaic.data else None
+            img_det = np.frombuffer(res_msg.detection.data, dtype=np.float32).reshape(res_msg.detection.height, res_msg.detection.width) if res_msg.detection.data else None
             
-            t1 = time.perf_counter()
+            # t1 = time.perf_counter()
             
 
             result_dict = {
@@ -74,26 +70,26 @@ class VisualizationNode(Node):
                 self.viewer.update(result_dict)
                 if res_msg.flag_ok == 1 and res_msg.lat_cable != 0.0:
                     self.viewer.add_detection(res_msg.lat_cable, res_msg.lon_cable)
-                t2 = time.perf_counter()
-                # 10 ping per render
+                # t2 = time.perf_counter()
+                # render every 10 pings
                 if res_msg.iping % 10 == 0:
                     self.viewer.flush_detections()
-                t3 = time.perf_counter()
-                self.get_logger().info(
-                f"[viz] imgparse={1000*(t1-t0):.0f}ms  "
-                f"render={1000*(t2-t1):.0f}ms  "
-                f"total={1000*(t3-t0):.0f}ms"
-            )
+                # t3 = time.perf_counter()
+            #     self.get_logger().info(
+            #     f"[viz] imgparse={1000*(t1-t0):.0f}ms  "
+            #     f"render={1000*(t2-t1):.0f}ms  "
+            #     f"total={1000*(t3-t0):.0f}ms"
+            # )
             else:
                 self.get_logger().warn("[visualization] SonarViewer window is closed.")
                 rclpy.shutdown()
 
         except Exception as e:
-            self.get_logger().error(f"[visualization] Visualization Logic Error: {e}")
+            self.get_logger().error(f"[visualization] Error: {e}")
             import traceback
             self.get_logger().error(traceback.format_exc())
         finally:
-            self.is_drawing = False
+            self.init_draw = False
 
 
 def main(args=None):

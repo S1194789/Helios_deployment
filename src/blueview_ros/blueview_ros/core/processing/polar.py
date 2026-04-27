@@ -9,8 +9,8 @@ import cv2
 
 
 # ---------------------------------------------------------------------------
-# sect2() map1/map2 캐시
-# 같은 소나 설정(im.shape, theta, r)이면 secteur() + map 계산을 재사용.
+# sect2() map1/map2 cache
+# if same sonar setting (im.shape, theta, r), secteur() + map calculation is reused.
 # ---------------------------------------------------------------------------
 cache_key = None   # (im.shape, len(theta), theta[0], theta[-1], r[-1])
 map1      = None   # float32 (nx, ny) — col index in polar image
@@ -105,14 +105,14 @@ def _padding(img, ouverture, offset, dx, theta_init=None):
 
     nb_range, nb_voies = img.shape # nuimber of pixel
     original_max = float(np.max(img))    # for normalization                                      # Process: Store max val
-    # width for padding
+    # width for padding ceil : 올림함수
     nb_voies2 = int(np.ceil(nb_voies / 2 * 90.0 / (ouverture / 2))) * 2
     nb_voies_ajout = (nb_voies2 - nb_voies) // 2
     #0으로 먼저 새 행렬 생성 후 원래이미지 붙임
     img_ajout = np.zeros((nb_range, nb_voies_ajout))
     img = np.hstack([img_ajout, img, img_ajout])                               # Process: Lateral padding
 
-    nb_range_ajout = int(np.floor(offset / dx+0.5))
+    nb_range_ajout = int(np.floor(offset / dx+0.5)) # 반올림
     pad_range = np.zeros((nb_range_ajout, img.shape[1]))
     img = np.vstack([pad_range, img])                                          # Process: Range padding
 

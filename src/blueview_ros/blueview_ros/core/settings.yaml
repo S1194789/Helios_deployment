@@ -1,6 +1,6 @@
 
 raw :
-  loc : './data' #C:\\Users\\HYEJOO KWON\\.vscode\\Ensta\\data
+  loc : 'data' #C:\\Users\\HYEJOO KWON\\.vscode\\Ensta\\data
 #2250 10m 450 500 , 1070-1110, 1700,1795
   #bin_fic : 'ellipse_27_Mar_2026_11-25-22.bin' 
   #txt_fic : 'time_27_Mar_2026_11-25-22.txt'
@@ -30,7 +30,7 @@ raw :
   iping_deb_ProV: 250       # 시작 핑 인덱스 (동기화 후 0-indexed)
   iping_fin_ProV: 350        # 끝 핑 (-1 또는 'end': 마지막까지)
   pas: 1                     # 핑 스텝
-  lib_path: './data' # 'C:\\Users\\HYEJOO KWON\\.vscode\\Ensta\\pysonars-master\\blueview\\libbvtsdk.so.3.5.0'   # BlueView SDK 동적 라이브러리 경로
+  lib_path: '../sdk/libbvtsdk.so.3.5.0' # 'C:\\Users\\HYEJOO KWON\\.vscode\\Ensta\\pysonars-master\\blueview\\libbvtsdk.so.3.5.0'   # BlueView SDK 동적 라이브러리 경로
   head_index:  
                 # BlueView 헤드 인덱스 (비워두면 자동)
 # 0. geo-converter.py
@@ -42,7 +42,7 @@ geographic:
 
 # 1. [sources/blueview_file.py] - Data loading parameters
 source:
-  loc_HDF5: './data' #"C:/Users/HYEJOO KWON/.vscode/Ensta/data"
+  loc_HDF5: 'data' #"C:/Users/HYEJOO KWON/Ensta/data"
   fic_HDF5: "Jan_19_2026_155501_1_0_blw.h5"
   #fic_HDF5: "Mar_24_2026_130321_0_blw.h5"
   #450-500 1070-1110, 1700-1795
@@ -97,7 +97,7 @@ polar:
 # 4. [processing/normalization.py] - 이미지 밝기 보정
 normalization:
   flag_norm_globale: 1
-  loc_norm_globale: "./data" # "C:\\Users\\HYEJOO KWON\\.vscode\\Ensta\\data"
+  loc_norm_globale: "data" # "C:\\Users\\HYEJOO KWON\\.vscode\\Ensta\\data"
   #fic_norm_globale: "Mar_24_2026_123613_2_0_blw_polaire_ping1a1782.mat"
   #fic_norm_globale: "Mar_24_2026_130321_2_0_blw_polaire_ping1a1726.mat"
   fic_norm_globale: "Jan_19_2026_154255_1_0_blw_polaire_ping1a1255.mat"
@@ -108,7 +108,7 @@ normalization:
 # 5. [processing/mosaic.py] - 지도 생성 및 버퍼 관리
 mosaic:
   flag_FLS_mos: 1           # 1: 생성, 0: 로드
-  flag_polar: 1
+  flag_polar: 0
   blend_mode: 'average'          # 'max': 고선명(MIP), 'average': 노이즈 제거
   Nping_mos: 10             # 모자이크 윈도우 크기
   dist_min_sonar: 3            # 지도상 근거리 노이즈 제거 (m)
@@ -127,7 +127,7 @@ detection:
   seuil_aires: 300 #300             # 최소 면적 (pixels^2)
   val_quantile: 0.97 #0.97           # 임계값 계산용 퀀타일
   type_seuil: "quantile"       # 'quantile' 또는 'endur'
-  loc_cable: './data' #"C:\\Users\\HYEJOO KWON\\.vscode\\Ensta\\data"
+  loc_cable: 'data' #"C:\\Users\\HYEJOO KWON\\.vscode\\Ensta\\data"
   fic_cable: "Jul_28_2024_80835_10_polaire_ping381a399_cableSynthe_v5.mat"
 
 # 7. [tracking/cable_tracker.py] - 칼만 필터 및 추적
@@ -146,4 +146,4 @@ visualization:
   flag_affich_detec_fin: 1     # 최종 결과 표시
   PosFig: [1, 49, 1536, 740.8] # 창 위치/크기 
   colormap: "sand"           
-  sand_mat_path: './data/sand3.mat' #"C:\\Users\\HYEJOO KWON\\.vscode\\Ensta\\data\\sand3.mat"
+  sand_mat_path: 'data/sand3.mat' #"C:\\Users\\HYEJOO KWON\\.vscode\\Ensta\\data\\sand3.mat"

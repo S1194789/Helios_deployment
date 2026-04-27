@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 import rclpy
-import os
 from rclpy.node import Node
 from blueview_msg.msg import SonarInfo
 from sensor_msgs.msg import Image
 import numpy as np
-
+from pathlib import Path
+from config import cfg_data  
 from blueview_ros.drivers.live_sonar import LiveSonarSource
 
 class SonarNode(Node):
@@ -17,9 +17,9 @@ class SonarNode(Node):
             namespace='',
             parameters=[
                 ('ip',          '10.43.20.29'),
-                ('lib_path',    os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'sdk', 'libbvtsdk.so.3.5.0')),
+                ('lib_path',    str(Path(__file__).parent.parent / "sdk" / "libbvtsdk.so.3.5.0")),
                 ('publish_rate', 2.0),
-                ('frequency',    2250), # default
+                ('frequency',    2250), # 기본값 설정
                 ('range_start',  0.5),
                 ('range_stop',   7.0),
             ]
@@ -30,7 +30,7 @@ class SonarNode(Node):
         self.ping_counter = 0
 
         # ── 1. connect ──────────────────────────────────────────────
-        self.source = LiveSonarSource(self.ip, self.lib_path)
+        self.source = LiveSonarSource(self.ip, self.lib_path,cfg=cfg_data)
         if not self.source.connect():
             self.get_logger().error("[sonarlive] failed to connect")
             return
@@ -39,6 +39,7 @@ class SonarNode(Node):
         available = list(self.source.head_dic.keys())
         self.get_logger().info(f"[sonarlive] {len(available)} head(s) found: {available} kHz")
 
+        # get value from launch file or default parameter
         freq = self.get_parameter('frequency').value
         if freq not in available:
             self.get_logger().warn(f"[sonarlive] param freq {freq} not in {available}. Using {available[0]}")

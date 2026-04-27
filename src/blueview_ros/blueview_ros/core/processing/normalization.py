@@ -5,6 +5,8 @@ import scipy.io
 from sources.sonar_frame import FileInfo
 
 
+from config import config_path
+
 class Normalizer:
     def __init__(self, cfg):
         # Input: cfg (ConfigBox) - settings.yaml root
@@ -17,7 +19,8 @@ class Normalizer:
             self._img_pournorm = None
             return
 
-        path = Path(self._ncfg.loc_norm_globale) / self._ncfg.fic_norm_globale
+        loc = config_path(self._ncfg.loc_norm_globale)
+        path = Path(loc) / self._ncfg.fic_norm_globale
         data = scipy.io.loadmat(str(path))
         self._img_pournorm = np.asarray(
             data['img_polaire_tout'], dtype=np.float64

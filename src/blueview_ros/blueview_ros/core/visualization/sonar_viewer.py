@@ -9,7 +9,7 @@ import matplotlib.pyplot as plt
 import matplotlib.patches as patches
 from matplotlib.colors import LinearSegmentedColormap
 from pathlib import Path
-from config import ConfigLoader
+from config import ConfigLoader, config_path
 try:
     import contextily as ctx
     from pyproj import Transformer
@@ -18,10 +18,11 @@ except ImportError:
     HAS_CTX = False
     print("[SonarViewer] contextily or pyproj not installed — map panel disabled.")
 
-SAND_MAT_PATH = Path(__file__).parent.parent / "data" / "sand3.mat"
+SAND_MAT_PATH = config_path("data/sand3.mat")
 
-def load_sand_cmap():
-    mat = scipy.io.loadmat(SAND_MAT_PATH)
+def load_sand_cmap(path=None):
+    if path is None: path = SAND_MAT_PATH
+    mat = scipy.io.loadmat(path)
     for key, val in mat.items():
         if key.startswith('_'):
             continue
@@ -35,10 +36,10 @@ class SonarViewer:
     def __init__(self, cable_coords=None, title="Sonar Cable Detection", zoom_margin=3.0, flag_map = 0):
         cfg = ConfigLoader().cfg
         self.Nping_mos = int(cfg.mosaic.Nping_mos)
-        self.cmap   = load_sand_cmap()
+        self.sand_path = config_path(cfg.visualization.sand_mat_path or "data/sand3.mat")
+        self.cmap   = load_sand_cmap(self.sand_path)
         self.frames = []
         self.flag_map = flag_map
-        # 지도 관련
         self.cable_coords = cable_coords or []
         self.zoom_margin  = zoom_margin
         self.detections   = []
@@ -96,7 +97,7 @@ class SonarViewer:
         return lon, lat
 
     # ------------------------------------------------------------------ #
-    # 로딩 화면
+    # loading screen
     # ------------------------------------------------------------------ #
 
     def draw_loading(self):
@@ -128,7 +129,7 @@ class SonarViewer:
                         fontsize=12, color='#8b949e')
 
     # ------------------------------------------------------------------ #
-    # sonar + detection panel (ax1, ax2) 
+    # sonar + detection panel (ax1, ax2) — existing _draw 그대로
     # ------------------------------------------------------------------ #
 
     def draw(self, r, ax1, ax2):
@@ -281,7 +282,6 @@ class SonarViewer:
     def add_detection(self, lat: float, lon: float):
         if self.flag_map == 0:
             return
-        """렌더링 없이 좌표만 추가"""
         x, y = self.ll_to_xy(lat, lon)
         self.detections.append((x, y))
         self.ax3.scatter(x, y, c='#00ff88', s=60, marker='*',
@@ -295,7 +295,6 @@ class SonarViewer:
     def flush_detections(self):
         if self.flag_map == 0:
             return
-        """렌더링 한 번만"""
         self.ax3.figure.canvas.draw_idle()
         self.fig.canvas.flush_events()
         
@@ -357,7 +356,7 @@ def write_kml(path: str, lats, lons, name: str = "cable_detections"):
 
 class SonarViewerRealtime(SonarViewer):
     """
-    for ROS 2 realtime
+    realtime ROS 2 environment dedicated viewer.
     """
     def __init__(self, cable_coords=None, zoom_margin=3.0, flag_map=0):
         super().__init__(cable_coords=cable_coords, zoom_margin=zoom_margin, flag_map=flag_map)

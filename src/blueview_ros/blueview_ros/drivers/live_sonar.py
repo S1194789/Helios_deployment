@@ -5,6 +5,7 @@ from dataclasses import dataclass
 import numpy as np
 import time
 
+
 @dataclass
 class FileInfo:
     nbPings: int
@@ -25,14 +26,14 @@ class SonarFrame :
     iping : int
 
 class LiveSonarSource : 
-    def __init__(self, ip, lib_path):
+    def __init__(self, ip, lib_path,cfg=None):
+        # --- 1. initialize variables ---
         self.ip = ip
         self.lib_path = lib_path
+        self.cfg = cfg
         BlueviewCore.loadBlueviewLibrary(self.lib_path)
         self.sonar = BlueviewDummySonar()
         self.sonar.rhoThetaImage = True  # Default to R-Theta for visualization
-
-
         self.heads = []
         self.head_dic = {}
         self.head = None
@@ -40,12 +41,15 @@ class LiveSonarSource :
 
     def connect(self) -> bool :
         try :
+            # --- 1. connect to blueview ---
             print(f'[blueview] connecting to blueview{self.ip}..')
             self.sonar.open(c_char_p(b"NET"), c_char_p(self.ip.encode()))
 
+            # --- 2. get head count ---
             head_count = self.sonar.getHeadCount()
             print(f'[blueview] sonar connected. detected : {head_count} heads')
 
+            # --- 3. get head info ---
             for i in range(head_count):
                 h = self.sonar.getHead(i)
                 freq_hz = h.bvt.BVTHead_GetCenterFreq(h.head)
@@ -53,7 +57,7 @@ class LiveSonarSource :
                 self.heads.append(h)
                 self.head_dic[freq_khz] = h
                 print(f'[blueview] Head [{i}] : {freq_khz} kHz')
-            
+            # --- 4. set default head ---
             if self.heads:
                 self.head = self.heads[0]
                 self.sonar.head = self.head.head # Update SDK's current head
@@ -72,11 +76,15 @@ class LiveSonarSource :
             return False
     
     def select_head(self, freq_khz: int) -> bool:
+        # --- 1. check connected ---
         if not self.connected:
             return False
+        # --- 2. check frequency ---
         if freq_khz in self.head_dic:
             self.head = self.head_dic[freq_khz]
-            self.sonar.head = self.head.head # Update SDK's current head
+            # --- 3. update SDK current head ---
+            self.sonar.head = self.head.head 
+            # --- 4. set image type ---
             self.sonar.setImageType(BlueviewCore.BVTHEAD_IMAGE_RTHETA)
             print(f"[blueview] switched to {freq_khz} kHz.")
             return True
@@ -85,10 +93,11 @@ class LiveSonarSource :
             return False
 
     def set_range(self, start: float, stop: float) -> bool:
-        """change range"""
+        # --- 1. check connected ---
         if not self.connected or self.head is None:
             return False   
         try:
+            # --- 2. set range ---
             range_set = self.head.bvt.BVTHead_SetRange(self.head.head, c_float(start), c_float(stop))
             if range_set == 0:
                 print(f"[blueview] Range updated: {start:.1f}m ~ {stop:.1f}m")
@@ -107,15 +116,15 @@ class LiveSonarSource :
         if not self.connected or self.head is None:
             return None, None, None
         try:
-            # get_ping_count
+            # --- 1. get_ping_count ---
             ping_count = self.head.getPingCount()
             if ping_count <= 0: return None, None, None
             
-            # get_ping
+            # --- 2. get_ping ---
             ping_obj = self.head.getPing(ping_count - 1)
             ts = ping_obj.getTimestamp()
             
-            # 1. get Polar image (R-Theta)
+            # --- 3. get Polar image (R-Theta) ---
             self.head.sonar.setImageType(BlueviewCore.BVTHEAD_IMAGE_RTHETA)
             mag_polar = ping_obj.getMagImage()
             w_p, h_p = mag_polar.getWidth(), mag_polar.getHeight()
@@ -123,7 +132,7 @@ class LiveSonarSource :
             data_ptr_p = cast(pixel_ptr_p, POINTER(c_uint16))
             img_polar = np.ctypeslib.as_array(data_ptr_p, shape=(h_p, w_p)).copy()
             
-            # 2. get Cartesian image (XY - SDK Fan)
+            # --- 4. get Cartesian image (XY - SDK Fan) ---
             self.head.sonar.setImageType(BlueviewCore.BVTHEAD_IMAGE_XY)
             mag_fan = ping_obj.getMagImage()
             w_f, h_f = mag_fan.getWidth(), mag_fan.getHeight()
@@ -133,26 +142,25 @@ class LiveSonarSource :
             
             frame = SonarFrame(img_polar=img_polar, img_fan=img_fan, iping=ping_idx)
             
-            # Metadata from mag_fan (as it represents current FOV)
+            # --- 5. range and offset ---
             range_tot = self.head.getStopRange()
             offset = self.head.getStartRange()
             
-            # get_fov_angle from fan image
+            # --- 6. get_fov_angle from fan image ---
             min_a = mag_fan.bvt.BVTMagImage_GetFOVMinAngle(mag_fan.magImage)
             max_a = mag_fan.bvt.BVTMagImage_GetFOVMaxAngle(mag_fan.magImage)
             theta_ouv = abs(max_a - min_a)
             
-            # ── FileInfo (Calculated if valid else YAML Fallback) ─────── #
-            # 1. dx, dy 계산
+            # --- 7. dx, dy calculation ---
             dx = (range_tot - offset) / h_p if h_p > 0 and (range_tot - offset) > 0 \
-                 else 0.05
+                 else float(self.cfg.polar.resol if self.cfg else 0.05)
             dy = dx
             theta = np.linspace(min_a, max_a, w_p).astype(np.float32)
             
-            # 2.parameter correction
-            range_tot = range_tot if range_tot > 0 else 30.0
-            offset = offset if offset >= 0 else 0.5
-
+            # --- 8. FileInfo ---
+            range_tot = range_tot if range_tot > 0 else float(self.cfg.polar.range_tot if self.cfg else 30.0)
+            offset = offset if offset >= 0  else float(self.cfg.polar.offset if self.cfg else 0.5)
+            theta_ouv = float(theta_ouv) if theta_ouv > 0 else float(self.cfg.polar.theta_ouv if self.cfg else 45.0)
             info = FileInfo(
                 nbPings=10000, 
                 nbvoies=w_p, 
@@ -161,7 +169,7 @@ class LiveSonarSource :
                 offset=offset, 
                 dx=float(dx), 
                 dy=float(dy), 
-                theta_ouv=float(theta_ouv) if theta_ouv > 0 else 45.0,
+                theta_ouv=theta_ouv,
                 theta=theta
             )
             
@@ -172,9 +180,8 @@ class LiveSonarSource :
             return None, None, None
 
 if __name__ == "__main__":
-    import os
-    current_dir = os.path.dirname(os.path.abspath(__file__))
-    LIB_PATH = os.path.join(current_dir, '..', 'sdk', 'libbvtsdk.so.3.5.0')
+    from pathlib import Path
+    LIB_PATH = str(Path(__file__).parent.parent / "sdk" / "libbvtsdk.so.3.5.0")
     source = LiveSonarSource("10.43.20.29", LIB_PATH)
     
     if source.connect():

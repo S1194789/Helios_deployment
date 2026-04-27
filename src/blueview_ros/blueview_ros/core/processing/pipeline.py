@@ -1,10 +1,4 @@
 # processing/pipeline.py
-"""
-processing/pipeline.py
-
-polar → normalization → mosaic
-call on main_offline.py / main_realtime.py 
-"""
 
 from sources.sonar_frame import FileInfo
 from processing.normalization import Normalizer
@@ -12,12 +6,6 @@ from processing.mosaic import MosaicBuilder
 
 
 class ProcessPipeline:
-    """
-    사용 예:
-        pipeline = ProcessPipeline(cfg, normalizer, src)
-        img_FLS_tout, img_FLS_mask_tout = pipeline.init_run(iping_deb, cap_ROV, info)
-        img_mos, img_mask, img_FLS_tout, img_FLS_mask_tout, lims_mos, img_full_shape = pipeline.update(...)
-    """
 
     def __init__(self, cfg, normalizer: Normalizer, src):
         self._cfg        = cfg
@@ -26,11 +14,8 @@ class ProcessPipeline:
         self._builder    = MosaicBuilder(cfg, normalizer, src)
 
     def init_run(self, iping_deb: int, cap_ROV, info: FileInfo):
-        """첫 Nping_mos-1 핑 초기화
-        MATLAB: mosaic_FLS_nav_init_function(...)
-
-        Returns:
-            img_FLS_tout, img_FLS_mask_tout
+        """
+        first Nping_mos-1 ping initialization
         """
         return self._builder.mosaic_FLS_nav_init_function(
             iping_deb, cap_ROV, info
@@ -43,7 +28,7 @@ class ProcessPipeline:
         depx_cum, depy_cum,
         cap_ROV, cap_cable, info: FileInfo,
     ):
-        """모자이크 업데이트
+        """mosaic update
         MATLAB: mosaic_FLS_nav_function(...)
 
         Returns:

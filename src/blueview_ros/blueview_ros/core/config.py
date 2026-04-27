@@ -2,12 +2,21 @@ import yaml
 import os
 from box import ConfigBox
 from pathlib import Path
+import numpy as np
+import scipy.io
 
+CORE_DIR = Path(__file__).parent
+
+def config_path(p):
+    """convert relative path to absolute path based on CORE_DIR"""
+    if not p: return p
+    path = Path(p)
+    return str(CORE_DIR / path) if not path.is_absolute() else str(path)
 
 class ConfigLoader:
     def __init__(self, path = None):
         if path is None : 
-             path = Path(__file__).parent / 'settings.yaml'
+             path = CORE_DIR / 'settings.yaml'
         self.path = Path(path)
 
         if not self.path.exists() : 
@@ -15,18 +24,7 @@ class ConfigLoader:
         
         with open(self.path, 'r', encoding='utf-8') as file:
                 load_data = yaml.safe_load(file)
-        
-        base_dir = self.path.parent
-        self.cfg = ConfigBox(self._resolve_paths(load_data, base_dir))
-
-    def _resolve_paths(self, data, base_dir):
-        if isinstance(data, dict):
-            return {k: self._resolve_paths(v, base_dir) for k, v in data.items()}
-        elif isinstance(data, list):
-            return [self._resolve_paths(i, base_dir) for i in data]
-        elif isinstance(data, str) and (data.startswith('./') or data.startswith('../')):
-            return str((base_dir / data).resolve())
-        return data
+        self.cfg = ConfigBox(load_data)
     
 try : 
     cfg_data = ConfigLoader().cfg
@@ -36,10 +34,12 @@ except Exception as e:
     cfg_data = None
 
 
-import numpy as np
-import scipy.io
-
 class TemplateManager:
+    """
+    MATLAB:
+        cable = load([loc_cable, '\', fic_cable]);
+        % fic_cable 안의 변수 중 첫 번째 배열을 cable_conv로 사용
+    """
     def __init__(self, cfg):
         self._dcfg = cfg.detection
         self._cable_conv: np.ndarray = None
@@ -50,7 +50,7 @@ class TemplateManager:
         return self._cable_conv
 
     def _load(self):
-        loc  = self._dcfg.loc_cable
+        loc  = config_path(self._dcfg.loc_cable)
         fic  = self._dcfg.fic_cable
 
         path = Path(loc) / fic
