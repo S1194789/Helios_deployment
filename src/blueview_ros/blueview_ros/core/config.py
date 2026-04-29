@@ -5,7 +5,7 @@ from pathlib import Path
 import numpy as np
 import scipy.io
 
-CORE_DIR = Path(__file__).parent
+CORE_DIR = "/home/s100/Helios_deployment/blueview_ros/blueview_ros/core"
 
 def config_path(p):
     """convert relative path to absolute path based on CORE_DIR"""

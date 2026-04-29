@@ -10,7 +10,7 @@ import matplotlib.pyplot as plt
 from sensor_msgs.msg import Image
 from blueview_msg.msg import SonarInfo, SonarResult
 
-CORE_PATH = str(Path(__file__).parent.parent / "core")
+CORE_PATH = "/home/s100/Helios_deployment/blueview_ros/blueview_ros/core"
 if CORE_PATH not in sys.path:
     sys.path.append(CORE_PATH)
 from config import ConfigLoader

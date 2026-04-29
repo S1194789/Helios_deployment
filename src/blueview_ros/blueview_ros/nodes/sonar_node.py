@@ -5,7 +5,7 @@ from blueview_msg.msg import SonarInfo
 from sensor_msgs.msg import Image
 import numpy as np
 from pathlib import Path
-from config import cfg_data  
+from blueview_ros.core.config import cfg_data  
 from blueview_ros.drivers.live_sonar import LiveSonarSource
 
 class SonarNode(Node):
@@ -17,7 +17,7 @@ class SonarNode(Node):
             namespace='',
             parameters=[
                 ('ip',          '10.43.20.29'),
-                ('lib_path',    str(Path(__file__).parent.parent / "sdk" / "libbvtsdk.so.3.5.0")),
+                ('lib_path',     "/home/s100/Helios_deployment/blueview_ros/blueview_ros/sdk/libbvtsdk.so.3.5.0"),
                 ('publish_rate', 2.0),
                 ('frequency',    2250), # 기본값 설정
                 ('range_start',  0.5),

@@ -181,7 +181,7 @@ class LiveSonarSource :
 
 if __name__ == "__main__":
     from pathlib import Path
-    LIB_PATH = str(Path(__file__).parent.parent / "sdk" / "libbvtsdk.so.3.5.0")
+    LIB_PATH =  "/home/s100/Helios_deployment/blueview_ros/blueview_ros/sdk/libbvtsdk.so.3.5.0"
     source = LiveSonarSource("10.43.20.29", LIB_PATH)
     
     if source.connect():

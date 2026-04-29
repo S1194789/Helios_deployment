@@ -14,7 +14,7 @@ from std_msgs.msg import Header
 from blueview_msg.msg import SonarInfo, GnssInfo, SonarResult
 
 # 1. core path
-CORE_PATH = str(Path(__file__).parent.parent / "core")
+CORE_PATH = "/home/s100/Helios_deployment/blueview_ros/blueview_ros/core"
 if CORE_PATH not in sys.path:
     sys.path.append(CORE_PATH)
 
