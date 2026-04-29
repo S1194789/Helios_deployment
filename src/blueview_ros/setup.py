@@ -15,7 +15,8 @@ setup(
         (os.path.join('share', package_name, 'launch'), glob(os.path.join('launch', '*launch.[pxy][yma]*'))),
     ],
     package_data={
-        package_name + '.core': ['*.yaml'],
+        package_name + '.core': ['*.yaml', 'data/*.mat'],
+        package_name + '.sdk': ['*.so*'],
     },
     include_package_data=True,
     install_requires=['setuptools'],

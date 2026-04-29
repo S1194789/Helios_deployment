@@ -9,7 +9,7 @@ import matplotlib.pyplot as plt
 import matplotlib.patches as patches
 from matplotlib.colors import LinearSegmentedColormap
 from pathlib import Path
-from config import ConfigLoader, config_path
+from blueview_ros.core.config import ConfigLoader, config_path
 try:
     import contextily as ctx
     from pyproj import Transformer

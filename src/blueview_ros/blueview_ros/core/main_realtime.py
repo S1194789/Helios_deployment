@@ -10,16 +10,15 @@ main_realtime.py — 프로파일러 통합 버전
 
 import numpy as np
 from pathlib import Path
-from utils.geo_converter import GeoConverter
-from config import cfg_data
-from processing.normalization import Normalizer
-from processing.navigation import NavigationProcessor
-from processing.pipeline import ProcessPipeline
-from processing.mosaic import imrotate
-from config import TemplateManager
-from detection.cable_detector import CableDetector
-from tracking.cable_tracker import CableTracker
-from utils.profiler import PipelineProfiler
+from blueview_ros.core.utils.geo_converter import GeoConverter
+from blueview_ros.core.config import cfg_data, TemplateManager
+from blueview_ros.core.processing.normalization import Normalizer
+from blueview_ros.core.processing.navigation import NavigationProcessor
+from blueview_ros.core.processing.pipeline import ProcessPipeline
+from blueview_ros.core.processing.mosaic import imrotate
+from blueview_ros.core.detection.cable_detector import CableDetector
+from blueview_ros.core.tracking.cable_tracker import CableTracker
+from blueview_ros.core.utils.profiler import PipelineProfiler
 
 
 class RealtimePipeline:

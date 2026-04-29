@@ -1,8 +1,4 @@
 #!/usr/bin/env python3
-import sys
-import os
-from pathlib import Path
-
 import rclpy
 from rclpy.node import Node
 from message_filters import ApproximateTimeSynchronizer, Subscriber
@@ -13,14 +9,9 @@ from std_msgs.msg import Header
 # ROS 2 custom messages
 from blueview_msg.msg import SonarInfo, GnssInfo, SonarResult
 
-# 1. core path
-CORE_PATH = "/home/s100/Helios_deployment/blueview_ros/blueview_ros/core"
-if CORE_PATH not in sys.path:
-    sys.path.append(CORE_PATH)
-
-from main_realtime import RealtimePipeline
-from sources.sonar_frame import FileInfo, SonarFrame
-from config import cfg_data
+from blueview_ros.core.main_realtime import RealtimePipeline
+from blueview_ros.core.sources.sonar_frame import FileInfo, SonarFrame
+from blueview_ros.core.config import cfg_data
 
 class ProcessingNode(Node):
     def __init__(self):

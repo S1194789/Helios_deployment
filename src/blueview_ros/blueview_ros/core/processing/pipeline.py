@@ -1,8 +1,8 @@
 # processing/pipeline.py
 
-from sources.sonar_frame import FileInfo
-from processing.normalization import Normalizer
-from processing.mosaic import MosaicBuilder
+from blueview_ros.core.sources.sonar_frame import FileInfo
+from blueview_ros.core.processing.normalization import Normalizer
+from blueview_ros.core.processing.mosaic import MosaicBuilder
 
 
 class ProcessPipeline:

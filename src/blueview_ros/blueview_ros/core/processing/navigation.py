@@ -1,8 +1,8 @@
 
 from dataclasses import dataclass
 import numpy as np
-from utils.geo_converter import GeoConverter
-from sources.sonar_frame import FileInfo
+from blueview_ros.core.utils.geo_converter import GeoConverter
+from blueview_ros.core.sources.sonar_frame import FileInfo
 
 @dataclass
 class NavResult :

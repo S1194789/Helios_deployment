@@ -2,10 +2,8 @@ from pathlib import Path
 import numpy as np
 import scipy.io
 
-from sources.sonar_frame import FileInfo
-
-
-from config import config_path
+from blueview_ros.core.sources.sonar_frame import FileInfo
+from blueview_ros.core.config import config_path
 
 class Normalizer:
     def __init__(self, cfg):

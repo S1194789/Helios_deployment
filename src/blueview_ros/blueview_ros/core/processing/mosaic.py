@@ -1,8 +1,8 @@
 import numpy as np
 import cv2
 
-from processing.normalization import Normalizer
-from processing.polar import cree_eventail_fls_reg, cree_eventail_fls_irr
+from blueview_ros.core.processing.normalization import Normalizer
+from blueview_ros.core.processing.polar import cree_eventail_fls_reg, cree_eventail_fls_irr
 from scipy.interpolate import RegularGridInterpolator
 
 

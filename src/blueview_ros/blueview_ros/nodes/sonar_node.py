@@ -8,6 +8,9 @@ from pathlib import Path
 from blueview_ros.core.config import cfg_data  
 from blueview_ros.drivers.live_sonar import LiveSonarSource
 
+import blueview_ros.sdk as _sdk_pkg
+_DEFAULT_LIB_PATH = str(Path(_sdk_pkg.__file__).resolve().parent / 'libbvtsdk.so.3.5.0')
+
 class SonarNode(Node):
     def __init__(self):
         super().__init__('blueview_sonar_node')
@@ -17,7 +20,7 @@ class SonarNode(Node):
             namespace='',
             parameters=[
                 ('ip',          '10.43.20.29'),
-                ('lib_path',     "/home/s100/Helios_deployment/blueview_ros/blueview_ros/sdk/libbvtsdk.so.3.5.0"),
+                ('lib_path',    _DEFAULT_LIB_PATH),
                 ('publish_rate', 2.0),
                 ('frequency',    2250), # 기본값 설정
                 ('range_start',  0.5),

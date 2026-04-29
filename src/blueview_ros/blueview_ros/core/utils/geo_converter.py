@@ -1,6 +1,6 @@
 import numpy as np
 from pyproj import Transformer
-from config import cfg_data
+from blueview_ros.core.config import cfg_data
 
 
 class GeoConverter:

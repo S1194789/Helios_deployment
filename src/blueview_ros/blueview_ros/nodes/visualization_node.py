@@ -1,7 +1,4 @@
 #!/usr/bin/env python3
-import sys
-from pathlib import Path
-
 import rclpy
 from rclpy.node import Node
 from message_filters import ApproximateTimeSynchronizer, Subscriber
@@ -10,11 +7,8 @@ import matplotlib.pyplot as plt
 from sensor_msgs.msg import Image
 from blueview_msg.msg import SonarInfo, SonarResult
 
-CORE_PATH = "/home/s100/Helios_deployment/blueview_ros/blueview_ros/core"
-if CORE_PATH not in sys.path:
-    sys.path.append(CORE_PATH)
-from config import ConfigLoader
-from visualization.sonar_viewer import SonarViewerRealtime, write_kml
+from blueview_ros.core.config import ConfigLoader
+from blueview_ros.core.visualization.sonar_viewer import SonarViewerRealtime, write_kml
 import time
 
 
