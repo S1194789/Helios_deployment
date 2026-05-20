@@ -87,11 +87,11 @@ def sect2(im, theta, r): # theta and r is array of angle and range for each pixe
     #           img = np.ones((nx, ny))
     #           img[xi, yi] = values
     img = cv2.remap(                                                           # Process: Pixel filling
-        im.astype(np.float64), map1, map2,
-        interpolation=cv2.INTER_CUBIC,
+        im.astype(np.float32), map1, map2,
+        interpolation=cv2.INTER_LINEAR,
         borderMode=cv2.BORDER_CONSTANT,
-        borderValue=1.0,
-    ).astype(np.float64)
+        borderValue=1.0
+    ).astype(np.float32)
 
     return img
 
@@ -162,7 +162,7 @@ def cree_eventail_fls_reg(img, ouverture, offset, dx,
         img_work = np.full((nb_range, nb_voies), 2.0)  # MATLAB: img=ones(nb_range,nb_voies).*2
         type_norm = 1                              # MATLAB: type_norm=1
     else:
-        img_work = img.astype(np.float64)
+        img_work = img.astype(np.float32)
         type_norm = 2                              # MATLAB: type_norm=2
 
     img_padded, theta, r_fls, original_max = _padding(
@@ -184,7 +184,7 @@ def cree_eventail_fls_irr(img, theta_init, offset, dx,
         img_work = np.full((nb_range, nb_voies), 2.0)
         type_norm = 1
     else:
-        img_work = img.astype(float)
+        img_work = img.astype(np.float32)
         type_norm = 2
 
     img_padded, theta, r_fls, original_max = _padding(

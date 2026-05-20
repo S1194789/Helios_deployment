@@ -59,7 +59,7 @@ class GeoConverter:
 
     # ---- before geo referencing, reverse the img if the flag_rotate == 1 ----
     def reverse_rotate_to_geo(self, lims_mos, img_full_shape, c, img_det_mask, img_son_display, img_det_display, cap_cable):
-        from processing.mosaic import imrotate
+        from blueview_ros.core.processing.mosaic import imrotate
         H_full, W_full = img_full_shape
         imini_r, imaxi_r, jmini_r, jmaxi_r = lims_mos
 

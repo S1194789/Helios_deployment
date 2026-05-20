@@ -11,6 +11,10 @@ class CableDetector:
     def __init__(self, cfg, template_manager):
         self._dcfg     = cfg.detection
         self._template = template_manager
+        
+        # Precompute kernel diff for template matching
+        kern32 = self._template.cable_conv.astype(np.float32)
+        self.kern_diff = np.flip(kern32).copy() - kern32
 
     # ------------------------------------------------------------------ #
     # MAIN
@@ -65,7 +69,7 @@ class CableDetector:
         H_init, W_init = img_FLS.shape
 
         pad_w = cable_conv.shape[1]
-        pad_h = 10 * cable_conv.shape[0]
+        pad_h = cable_conv.shape[0]
 
         img_FLS = np.pad(
             img_FLS,
@@ -83,17 +87,8 @@ class CableDetector:
     def _template_match(self, img_FLS, cable_conv, H_init, W_init, pad_h, pad_w):
 
         img32  = img_FLS.astype(np.float32)
-        kern32 = cable_conv.astype(np.float32)
 
-        # c1 = cv2.filter2D(img32, -1, kern32,
-        #                   borderType=cv2.BORDER_REPLICATE)
-        # c2 = cv2.filter2D(img32, -1, np.flip(kern32).copy(),
-        #                   borderType=cv2.BORDER_REPLICATE)
-
-        # c = np.abs(c2 - c1)
-        # c = c[pad_h:pad_h + H_init, pad_w:pad_w + W_init]
-        kern_diff = np.flip(kern32).copy() - kern32
-        c = np.abs(cv2.filter2D(img32, -1, kern_diff, borderType=cv2.BORDER_REPLICATE))
+        c = np.abs(cv2.filter2D(img32, -1, self.kern_diff, borderType=cv2.BORDER_REPLICATE))
         c = c[pad_h:pad_h + H_init, pad_w:pad_w + W_init]
 
         return c

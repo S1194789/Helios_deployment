@@ -13,6 +13,8 @@ setup(
             ['resource/' + package_name]),
         ('share/' + package_name, ['package.xml']),
         (os.path.join('share', package_name, 'launch'), glob(os.path.join('launch', '*launch.[pxy][yma]*'))),
+        (os.path.join('share', package_name, package_name, 'sdk'),
+            glob(os.path.join(package_name, 'sdk', '*.so*'))),
     ],
     package_data={
         package_name + '.core': ['*.yaml', 'data/*.mat'],

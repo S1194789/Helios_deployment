@@ -66,7 +66,7 @@ class RealtimePipeline:
         return dist_min_sonar_echant, dist_max_sonar_echant
 
     def _preprocess_frame(self, frame, info, cap_ROV_val):
-        from processing.polar import cree_eventail_fls_reg, cree_eventail_fls_irr
+        from blueview_ros.core.processing.polar import cree_eventail_fls_reg, cree_eventail_fls_irr
 
         img = frame.img.copy()
         

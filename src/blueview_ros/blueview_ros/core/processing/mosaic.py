@@ -143,7 +143,6 @@ class MosaicBuilder:
             if blend_mode == 'average':
                 nonzero = img_FLS_mask_mos > 0
                 img_FLS_mos[nonzero] /= img_FLS_mask_mos[nonzero]
-                img_FLS_mos = np.nan_to_num(img_FLS_mos, nan=0.0, posinf=0.0, neginf=0.0)
 
         img_FLS_mos_display = img_FLS_mos.copy()
 

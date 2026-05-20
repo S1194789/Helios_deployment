@@ -18,8 +18,14 @@ set(msg_files
     "msg/GnssInfo.msg"
 )
 
+set(srv_files
+    "srv/SetFrequency.srv"
+    "srv/SetRange.srv"
+)
+
 rosidl_generate_interfaces(${PROJECT_NAME}
     ${msg_files}
+    ${srv_files}
     DEPENDENCIES sensor_msgs std_msgs
 )
 

@@ -2,6 +2,7 @@
 import rclpy
 from rclpy.node import Node
 from blueview_msg.msg import SonarInfo
+from blueview_msg.srv import SetFrequency, SetRange
 from sensor_msgs.msg import Image
 import numpy as np
 from pathlib import Path
@@ -22,7 +23,7 @@ class SonarNode(Node):
                 ('ip',          '10.43.20.29'),
                 ('lib_path',    _DEFAULT_LIB_PATH),
                 ('publish_rate', 2.0),
-                ('frequency',    2250), # 기본값 설정
+                ('frequency',    2250), # default value
                 ('range_start',  0.5),
                 ('range_stop',   7.0),
             ]
@@ -40,8 +41,7 @@ class SonarNode(Node):
 
         # ── 2. head selection (Automatic from parameters) ────────────────
         available = list(self.source.head_dic.keys())
-        self.get_logger().info(f"[sonarlive] {len(available)} head(s) found: {available} kHz")
-
+        
         # get value from launch file or default parameter
         freq = self.get_parameter('frequency').value
         if freq not in available:
@@ -56,10 +56,6 @@ class SonarNode(Node):
         r_start = self.get_parameter('range_start').value
         r_stop  = self.get_parameter('range_stop').value
         self.source.set_range(r_start, r_stop)
-
-        self.get_logger().info(
-            f"[sonarlive] ready — head={freq}kHz  range={r_start}~{r_stop}m"
-        )
         self.add_on_set_parameters_callback(self.parameter_callback)
 
         # ── 5. Publisher / timer ────────────────────────────────
@@ -69,7 +65,19 @@ class SonarNode(Node):
 
         period = 1.0 / self.get_parameter('publish_rate').value
         self.timer = self.create_timer(period, self.timer_callback)
-        self.get_logger().info('[sonarlive] successfully started')
+
+
+        # ── 6. Services ─────────────────────────────────────────
+        self.srv_frequency = self.create_service(
+            SetFrequency,
+            'sonar/set_frequency',
+            self.set_frequency_callback
+        )
+        self.srv_range = self.create_service(
+            SetRange,
+            'sonar/set_range',
+            self.set_range_callback
+        )
 
     # ── terminal input helper ─────────────────────────────────────────
 
@@ -96,18 +104,96 @@ class SonarNode(Node):
     # ── runtime parameter callback ────────────────────────────────
 
     def parameter_callback(self, params):
+        freq = self.get_parameter('frequency').value
+        start = self.get_parameter('range_start').value
+        stop = self.get_parameter('range_stop').value
+        
+        freq_changed = False
+        range_changed = False
+        
         for param in params:
             if param.name == 'frequency':
-                self.source.select_head(param.value)
+                freq = param.value
+                freq_changed = True
+            elif param.name == 'range_start':
+                start = param.value
+                range_changed = True
+            elif param.name == 'range_stop':
+                stop = param.value
+                range_changed = True
 
-            elif param.name in ('range_start', 'range_stop'):
-                start = self.get_parameter('range_start').value
-                stop  = self.get_parameter('range_stop').value
-                if param.name == 'range_start': start = param.value
-                else:                            stop  = param.value
-                self.source.set_range(start, stop)
+        if freq_changed:
+            available = list(self.source.head_dic.keys())
+            if freq not in available:
+                return rclpy.node.SetParametersResult(
+                    successful=False, 
+                    reason=f"Frequency {freq} not in available heads {available}"
+                )
+            success = self.source.select_head(freq)
+            if not success:
+                return rclpy.node.SetParametersResult(
+                    successful=False, 
+                    reason="Failed to select head"
+                )
+
+        if range_changed:
+            if start < 0 or stop <= start:
+                return rclpy.node.SetParametersResult(
+                    successful=False, 
+                    reason=f"Invalid range limits: start={start}, stop={stop}"
+                )
+            success = self.source.set_range(start, stop)
+            if not success:
+                return rclpy.node.SetParametersResult(
+                    successful=False, 
+                    reason="Failed to set range"
+                )
 
         return rclpy.node.SetParametersResult(successful=True)
+
+    # ── Service Callbacks ──────────────────────────────────────────
+
+    def set_frequency_callback(self, request, response):
+        freq = request.frequency
+        self.get_logger().info(f"[sonar_node] Service set_frequency called with: {freq} kHz")
+        
+        from rclpy.parameter import Parameter
+        results = self.set_parameters([Parameter('frequency', Parameter.Type.INTEGER, freq)])
+        
+        if all(r.successful for r in results):
+            response.success = True
+            response.message = f"Successfully set frequency to {freq} kHz"
+            self.get_logger().info(response.message)
+        else:
+            response.success = False
+            reasons = [r.reason for r in results if not r.successful]
+            response.message = f"Failed to set frequency: {'; '.join(reasons)}"
+            self.get_logger().error(response.message)
+            
+        return response
+
+    def set_range_callback(self, request, response):
+        start = request.range_start
+        stop = request.range_stop
+        self.get_logger().info(f"[sonarlive] Service set_range called with: {start}m ~ {stop}m")
+        
+        from rclpy.parameter import Parameter
+        results = self.set_parameters([
+            Parameter('range_start', Parameter.Type.DOUBLE, float(start)),
+            Parameter('range_stop', Parameter.Type.DOUBLE, float(stop))
+        ])
+        
+        if all(r.successful for r in results):
+            response.success = True
+            response.message = f"Successfully set range to {start}m ~ {stop}m"
+            self.get_logger().info(response.message)
+        else:
+            response.success = False
+            reasons = [r.reason for r in results if not r.successful]
+            response.message = f"Failed to set range: {'; '.join(reasons)}"
+            self.get_logger().error(response.message)
+            
+        return response
 
     # ── timer callback ──────────────────────────────────────────────
 
