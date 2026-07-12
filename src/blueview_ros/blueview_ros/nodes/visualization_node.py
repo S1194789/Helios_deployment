@@ -27,8 +27,7 @@ class VisualizationNode(Node):
         self.viewer = SonarViewerRealtime(
             cfg=cfg,
             cable_coords=list(cfg.navigation.latlonCable),
-            zoom_margin=3.0,
-            flag_map=cfg.visualization.get('flag_map', 0)
+            zoom_margin=3.0
         )
         self.dx = float(cfg.polar.resol)
         self.result_queue = queue.Queue()

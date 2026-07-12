@@ -261,7 +261,7 @@ class SonarViewerRealtime(SonarViewer):
     """
     OpenCV-based real-time visualization tool for ROS 2 environment.
     """
-    def __init__(self, cfg=None, cable_coords=None, zoom_margin=3.0, flag_map=0):
+    def __init__(self, cfg=None, cable_coords=None, zoom_margin=3.0):
         super().__init__(cfg=cfg)
         print("[SonarViewerRealtime] Initialized OpenCV-based Realtime Viewer")
 
