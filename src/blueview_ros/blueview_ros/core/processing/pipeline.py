@@ -14,9 +14,7 @@ class ProcessPipeline:
         self._builder    = MosaicBuilder(cfg, normalizer, src)
 
     def init_run(self, iping_deb: int, cap_ROV, info: FileInfo):
-        """
-        first Nping_mos-1 ping initialization
-        """
+        # Initialize mosaic
         return self._builder.mosaic_FLS_nav_init_function(
             iping_deb, cap_ROV, info
         )
@@ -27,28 +25,30 @@ class ProcessPipeline:
         iping_deb, iping_fin,
         depx_cum, depy_cum,
         cap_ROV, cap_cable, info: FileInfo,
+        cap_ROV_per_ping=None,
     ):
         """mosaic update
         MATLAB: mosaic_FLS_nav_function(...)
 
         Returns:
-            img_det_display  : 탐지용 모자이크 (opt_reduit 마스크 적용 후)
-            img_det_mask     : 탐지용 마스크
-            img_son_display  : 표시용 모자이크 (opt_reduit 마스크 적용 전)
-            img_FLS_tout     : 업데이트된 핑 리스트
-            img_FLS_mask_tout: 업데이트된 마스크 리스트
-            lims_mos         : crop 좌표 [imini, imaxi, jmini, jmaxi]
-            img_full_shape   : crop 전 이미지 크기 (H, W)
-            apex_list        : apex 좌표 리스트
-            apex_col_mean    : 평균 x 좌표
-            apex_row_mean    : 평균 y 좌표
-            img_before_crop  : crop 전 모자이크 이미지
-            img_polar        : 폴라 변환 이미지
-            img_polar_mask   : 폴라 마스크
-            theta_min        : 최소 각도
-            theta_max        : 최대 각도
-            r_max            : 최대 거리
+            img_det_display  : Detection mosaic (with opt_reduit mask applied)
+            img_det_mask     : Detection mask
+            img_son_display  : Visual display mosaic (before opt_reduit mask)
+            img_FLS_tout     : Updated list of pings
+            img_FLS_mask_tout: Updated list of masks
+            lims_mos         : Crop boundaries [imini, imaxi, jmini, jmaxi]
+            img_full_shape   : Image size before cropping (H, W)
+            apex_list        : List of sonar apex coordinates
+            apex_col_mean    : Mean x coordinate of apex
+            apex_row_mean    : Mean y coordinate of apex
+            img_before_crop  : Mosaic image before crop
+            img_polar        : Polar transformed image
+            img_polar_mask   : Polar mask
+            theta_min        : Minimum angle
+            theta_max        : Maximum angle
+            r_max            : Maximum range
         """
+        # Update mosaic
         (
             img_det_display, img_det_mask, img_son_display,
             img_FLS_tout, img_FLS_mask_tout,
@@ -59,7 +59,8 @@ class ProcessPipeline:
                 img_FLS_tout, img_FLS_mask_tout,
                 iping_deb, iping_fin,
                 depx_cum, depy_cum,
-                cap_ROV, cap_cable, info
+                cap_ROV, cap_cable, info,
+                cap_ROV_per_ping=cap_ROV_per_ping
             )
 
         return (

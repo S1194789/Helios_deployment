@@ -11,10 +11,6 @@ class CableDetector:
     def __init__(self, cfg, template_manager):
         self._dcfg     = cfg.detection
         self._template = template_manager
-        
-        # Precompute kernel diff for template matching
-        kern32 = self._template.cable_conv.astype(np.float32)
-        self.kern_diff = np.flip(kern32).copy() - kern32
 
     # ------------------------------------------------------------------ #
     # MAIN
@@ -56,27 +52,29 @@ class CableDetector:
     # ------------------------------------------------------------------ #
 
     def _fill_and_pad(self, img_FLS, img_det_mask, cable_conv):
-
-        if np.any(img_det_mask > 0):
-            moy = float(np.mean(img_FLS[img_det_mask > 0]))
-        else:
-            moy = 0.0
-
-        temp = img_FLS.copy()
-        temp[img_det_mask == 0] = moy
-        img_FLS = temp
-
         H_init, W_init = img_FLS.shape
 
         pad_w = cable_conv.shape[1]
-        pad_h = cable_conv.shape[0]
+        pad_h = 10 * cable_conv.shape[0]
 
-        img_FLS = np.pad(
-            img_FLS,
-            ((pad_h, pad_h), (pad_w, pad_w)),
-            mode='constant',
-            constant_values=moy
+        mask_positive = img_det_mask > 0
+        if np.any(mask_positive):
+            moy = float(np.mean(img_FLS[mask_positive]))
+        else:
+            moy = 0.0
+
+        # Preallocate single array of target size filled with mean background value
+        img_FLS_padded = np.full(
+            (H_init + 2 * pad_h, W_init + 2 * pad_w),
+            moy,
+            dtype=np.float32
         )
+
+        # Copy valid elements to center slice
+        center_view = img_FLS_padded[pad_h : pad_h + H_init, pad_w : pad_w + W_init]
+        np.copyto(center_view, img_FLS, where=mask_positive)
+
+        img_FLS = img_FLS_padded
 
         return img_FLS, H_init, W_init, pad_h, pad_w
 
@@ -85,10 +83,9 @@ class CableDetector:
     # ------------------------------------------------------------------ #
 
     def _template_match(self, img_FLS, cable_conv, H_init, W_init, pad_h, pad_w):
-
-        img32  = img_FLS.astype(np.float32)
-
-        c = np.abs(cv2.filter2D(img32, -1, self.kern_diff, borderType=cv2.BORDER_REPLICATE))
+        # Mathematically identical zero-mean template filter
+        kern_diff = cable_conv - np.mean(cable_conv)
+        c = np.abs(cv2.filter2D(img_FLS, -1, kern_diff, borderType=cv2.BORDER_REPLICATE))
         c = c[pad_h:pad_h + H_init, pad_w:pad_w + W_init]
 
         return c
@@ -98,7 +95,6 @@ class CableDetector:
     # ------------------------------------------------------------------ #
 
     def extract_detections(self, c, img_det_mask):
-
         val_quantile = float(self._dcfg.val_quantile)
         seuil_aires  = float(self._dcfg.seuil_aires)
         type_seuil   = str(self._dcfg.type_seuil)
@@ -110,35 +106,29 @@ class CableDetector:
         else:
             seuil = float(val_quantile)
 
-        imbincorr       = c > seuil
-        imlabelcorr, _  = scipy.ndimage.label(imbincorr, structure=np.ones((3, 3)))
+        imbincorr = c > seuil
 
-        aires = np.bincount(imlabelcorr.ravel())
-        ind   = np.where(aires > seuil_aires)[0]
-        ind   = ind[ind != 0]
-
-        imbincorr2      = np.isin(imlabelcorr, ind)
-        imlabelcorr2, _ = scipy.ndimage.label(imbincorr2, structure=np.ones((3, 3)))
-
-        props = regionprops(imlabelcorr2)
-
-        if len(props) == 0:
-            return np.zeros((0, 2)), np.zeros((0, 4)), np.array([[0, 0]]), seuil
-
-        bb2 = np.array([
-            [p.bbox[1], p.bbox[0],
-             p.bbox[3] - p.bbox[1],
-             p.bbox[2] - p.bbox[0]]
-            for p in props
-        ], dtype=np.float32)
-
-        cc2 = np.array([
-            [p.centroid[1], p.centroid[0]]
-            for p in props
-        ], dtype=np.float32)
+        # Perform C++ based connected components analysis in a single pass
+        num_labels, labels, stats, centroids = cv2.connectedComponentsWithStats(
+            imbincorr.astype(np.uint8), connectivity=8
+        )
 
         max_val = np.max(c)
         C_maxi  = np.argwhere(c == max_val)
+
+        if num_labels <= 1:
+            return np.zeros((0, 2)), np.zeros((0, 4)), C_maxi, seuil
+
+        # Filter out background (index 0) and filter by area
+        valid_indices = np.where(stats[1:, cv2.CC_STAT_AREA] > seuil_aires)[0] + 1
+
+        if len(valid_indices) == 0:
+            return np.zeros((0, 2)), np.zeros((0, 4)), C_maxi, seuil
+
+        # stats columns: [left, top, width, height, area]
+        # centroids coordinates: [col_centroid, row_centroid]
+        bb2 = stats[valid_indices, :4].astype(np.float32)
+        cc2 = centroids[valid_indices].astype(np.float32)
 
         return cc2, bb2, C_maxi, seuil
 

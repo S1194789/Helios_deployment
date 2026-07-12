@@ -5,6 +5,7 @@ from message_filters import ApproximateTimeSynchronizer, Subscriber
 import numpy as np
 from sensor_msgs.msg import Image
 from std_msgs.msg import Header
+import cv2
 
 # ROS 2 custom messages
 from blueview_msg.msg import SonarInfo, GnssInfo, SonarResult
@@ -13,125 +14,250 @@ from blueview_ros.core.main_realtime import RealtimePipeline
 from blueview_ros.core.sources.sonar_frame import FileInfo, SonarFrame
 from blueview_ros.core.config import cfg_data
 
+import queue
+import threading
+
 class ProcessingNode(Node):
     def __init__(self):
         super().__init__('blueview_processing_node')
         
-        # 1. initialize
-        self.get_logger().info("[Processing Node] Initializing...")
+        # ----- 1. Initialize core pipeline -----
+        self.get_logger().info("[Processing Node] Initializing with GNSS interpolation...")
         self.processor = RealtimePipeline(cfg_data)
         
-        # 2. subscriber
-        self.sonar_sub = Subscriber(self, SonarInfo, 'sonar/info')
-        self.gnss_sub = Subscriber(self, GnssInfo, 'gnss/info')
-        # 3. syncronize
-        self.ts = ApproximateTimeSynchronizer(
-            [self.sonar_sub, self.gnss_sub], queue_size=30, slop=0.5
-        )
-        self.ts.registerCallback(self.sync_callback)
+        caxis = getattr(cfg_data.visualization, 'caxis_lim', [0.0, 3000.0])
+        self.vmin = float(caxis[0])
+        self.vmax = float(caxis[1])
         
-        # 4. publisher
+        # Thread-safe queue for sonar
+        self.job_queue = queue.Queue()
+        
+        # GNSS history and lock
+        self.gnss_history = []
+        self.history_lock = threading.Lock()
+        
+        # Start worker thread
+        self.worker_thread = threading.Thread(target=self.worker_loop, daemon=True)
+        self.worker_thread.start()
+        
+        # ----- 2. Subscribe to sonar and GNSS -----
+        self.sonar_sub = self.create_subscription(SonarInfo, 'sonar/info', self.sonar_callback, 10)
+        self.gnss_sub  = self.create_subscription(GnssInfo, 'gnss/info', self.gnss_callback, 100)
+        
+        # ----- 3. Publish processing results -----
         self.result_pub    = self.create_publisher(SonarResult, 'sonar/result', 10)
         self.mosaic_pub    = self.create_publisher(Image, 'sonar/result/mosaic', 10)
         self.detection_pub = self.create_publisher(Image, 'sonar/result/detection', 10)
-        
+
+        # Check for idle time
+        self.last_recv_time = self.get_clock().now()
+        self.idle_logged = False
+        self.idle_timer = self.create_timer(2.0, self.check_idle)
+
+    def check_idle(self):
+        if self.job_queue.empty():
+            now = self.get_clock().now()
+            diff_sec = (now - self.last_recv_time).nanoseconds * 1e-9
+            if diff_sec > 5.0:
+                if not self.idle_logged:
+                    self.get_logger().info("[Processing Node] No new data received for 5 seconds. You can safely press Ctrl+C to save KML results.")
+                    self.idle_logged = True
+            else:
+                self.idle_logged = False
 
     def ndarray_to_image(self, arr: np.ndarray, header: Header) -> Image:
-        if arr is None:
+        if arr is None or arr.size == 0:
             return Image()
-        arr32 = arr.astype(np.float32)
+        h_orig, w_orig = arr.shape[:2]
+        if w_orig == 0 or h_orig == 0:
+            return Image()
+        if arr.dtype == np.uint8:
+            arr8 = arr
+        else:
+            scale_val = 255.0 / (self.vmax - self.vmin)
+            arr8 = np.clip((arr - self.vmin) * scale_val, 0, 255).astype(np.uint8)
         msg = Image()
         msg.header = header
-        msg.height, msg.width = arr32.shape[:2]
-        msg.encoding = "32FC1"
+        msg.height, msg.width = arr8.shape[:2]
+        msg.encoding = "mono8"
         msg.is_bigendian = False
-        msg.step = msg.width * 4
-        msg.data = arr32.tobytes()
+        msg.step = msg.width
+        msg.data = arr8.tobytes()
         return msg
 
-    def sync_callback(self, sonar_msg: SonarInfo, gnss_msg: GnssInfo):
-        try:
-            # ----- 1. input data formatting -----
-            img_raw = np.array(sonar_msg.data, dtype=np.float32).reshape(
-                sonar_msg.nbrange, sonar_msg.nbvoies
-            )
-            frame = SonarFrame(img=img_raw, iping=self.processor.iping)
+    @staticmethod
+    def to_float_list(val) -> list:
+        if isinstance(val, np.ndarray):
+            return val.flatten().astype(np.float32).tolist()
+        return []
 
-            info = FileInfo(
-                nbPings=1,
-                nbvoies=sonar_msg.nbvoies,
-                nbrange=sonar_msg.nbrange,
-                range_tot=sonar_msg.range_tot,
-                offset=sonar_msg.offset,
-                dx=sonar_msg.dx,
-                dy=sonar_msg.dy,
-                theta_ouv=sonar_msg.theta_ouv,
-                flag_theta_irregulier=False,
-                theta=None
-            )
+    def gnss_callback(self, msg: GnssInfo):
+        t_sec = msg.header.stamp.sec + msg.header.stamp.nanosec * 1e-9
+        data = {
+            'time': t_sec,
+            'latitude': msg.latitude,
+            'longitude': msg.longitude,
+            'yaw': msg.yaw,
+            'vn': msg.vn,
+            've': msg.ve,
+            'vd': msg.vd
+        }
+        with self.history_lock:
+            self.gnss_history.append(data)
+            self.gnss_history.sort(key=lambda x: x['time'])
+            # Keep last 200 items (~20 seconds of data)
+            if len(self.gnss_history) > 20000:
+                self.gnss_history.pop(0)
 
-            nav_data = {
-                'lat_ROV': gnss_msg.latitude,
-                'lon_ROV': gnss_msg.longitude,
-                'cap_ROV': gnss_msg.yaw,
-                'vn_ROV':  gnss_msg.vn,
-                've_ROV':  gnss_msg.ve,
-                'vd_ROV':  gnss_msg.vd
-            }
+    def sonar_callback(self, msg: SonarInfo):
+        # Push raw sonar message to queue
+        self.last_recv_time = self.get_clock().now()
+        self.job_queue.put(msg)
 
-            # ----- 2. processing -----
-            res = self.processor.process_ping(info, frame, nav_data)
+    def worker_loop(self):
+        # ----- 4. Process queue asynchronously -----
+        while rclpy.ok() or not self.job_queue.empty():
+            try:
+                sonar_msg = self.job_queue.get(timeout=0.5)
+            except queue.Empty:
+                continue
 
-            if res is None:  # fill buffer
-                return
+            try:
+                t_sonar = sonar_msg.header.stamp.sec + sonar_msg.header.stamp.nanosec * 1e-9
+                
+                # Wait for GNSS history to catch up to t_sonar (up to 1.0 second timeout)
+                import time
+                wait_start = time.perf_counter()
+                while rclpy.ok():
+                    with self.history_lock:
+                        if len(self.gnss_history) > 0 and self.gnss_history[-1]['time'] >= t_sonar:
+                            break
+                    if time.perf_counter() - wait_start > 1.0:
+                        break
+                    time.sleep(0.01)
 
-            # ----- 3. result message -----
-            res_msg = SonarResult()
-            res_msg.header          = sonar_msg.header
-            res_msg.header.frame_id = "sonar_link"
-            #img 
-            res_msg.mosaic    = self.ndarray_to_image(res['img_son_display'], res_msg.header)
-            res_msg.detection = self.ndarray_to_image(res['img_det_display'], res_msg.header)
-            # data
-            res_msg.iping   = int(res['iping'])
-            res_msg.ddmin   = float(res['ddmin'])
-            res_msg.flag_ok = int(res['flag_OK'])
+                # Find matching GNSS records
+                gnss1, gnss2 = None, None
+                with self.history_lock:
+                    history = list(self.gnss_history)
+                
+                # Search for bounding timestamps
+                for i in range(len(history) - 1):
+                    if history[i]['time'] <= t_sonar <= history[i+1]['time']:
+                        gnss1 = history[i]
+                        gnss2 = history[i+1]
+                        break
+                
+                # Fallback to nearest neighbors if bracket not found
+                if not gnss1 and len(history) > 0:
+                    if t_sonar > history[-1]['time']:
+                        gnss1 = history[-1]
+                        gnss2 = history[-1]
+                    elif t_sonar < history[0]['time']:
+                        gnss1 = history[0]
+                        gnss2 = history[0]
+                
+                # Perform linear interpolation or use nearest fallback
+                if gnss1 and gnss2 and gnss1['time'] != gnss2['time']:
+                    t1, t2 = gnss1['time'], gnss2['time']
+                    ratio = (t_sonar - t1) / (t2 - t1)
+                    
+                    lat = gnss1['latitude'] + ratio * (gnss2['latitude'] - gnss1['latitude'])
+                    lon = gnss1['longitude'] + ratio * (gnss2['longitude'] - gnss1['longitude'])
+                    
+                    # Yaw interpolation handling wrap-around (degrees)
+                    yaw1 = gnss1['yaw']
+                    yaw2 = gnss2['yaw']
+                    diff = (yaw2 - yaw1 + 180.0) % 360.0 - 180.0
+                    yaw = yaw1 + ratio * diff
+                    
+                    vn = gnss1['vn'] + ratio * (gnss2['vn'] - gnss1['vn'])
+                    ve = gnss1['ve'] + ratio * (gnss2['ve'] - gnss1['ve'])
+                    vd = gnss1['vd'] + ratio * (gnss2['vd'] - gnss1['vd'])
+                elif gnss1:
+                    lat = gnss1['latitude']
+                    lon = gnss1['longitude']
+                    yaw = gnss1['yaw']
+                    vn = gnss1['vn']
+                    ve = gnss1['ve']
+                    vd = gnss1['vd']
+                else:
+                    self.get_logger().warn("[Processing Node] No GNSS history available. Skipping frame.")
+                    continue
 
-            def to_float_list(val):
-                if isinstance(val, np.ndarray):
-                    return val.flatten().astype(np.float32).tolist()
-                return []
+                # Format sonar data
+                img_raw = np.array(sonar_msg.data, dtype=np.float32).reshape(
+                    sonar_msg.nbrange, sonar_msg.nbvoies
+                )
+                frame = SonarFrame(img=img_raw, iping=self.processor.iping)
 
-            res_msg.cc2         = to_float_list(res.get('cc2'))
-            res_msg.bb2         = to_float_list(res.get('bb2'))
-            res_msg.tracked     = to_float_list(res.get('tracked'))
-            res_msg.x_cable_img = to_float_list(res.get('x_cable_img'))
-            res_msg.y_cable_img = to_float_list(res.get('y_cable_img'))
+                info = FileInfo(
+                    nbPings=1,
+                    nbvoies=sonar_msg.nbvoies,
+                    nbrange=sonar_msg.nbrange,
+                    range_tot=sonar_msg.range_tot,
+                    offset=sonar_msg.offset,
+                    dx=sonar_msg.dx,
+                    dy=sonar_msg.dy,
+                    theta_ouv=sonar_msg.theta_ouv,
+                    flag_theta_irregulier=False,
+                    theta=None
+                )
 
-            res_msg.x_fls   = float(res['x_fls'])
-            res_msg.y_fls   = float(res['y_fls'])
-            res_msg.yaw_fls = float(res['yaw_fls'])
-            res_msg.lat_cable = float(res.get('lat_cable', 0.0))
-            res_msg.lon_cable = float(res.get('lon_cable', 0.0))
-            # ----- 4. publish -----
-            self.result_pub.publish(res_msg)
-            self.mosaic_pub.publish(res_msg.mosaic)
-            self.detection_pub.publish(res_msg.detection)
+                nav_data = {
+                    'lat_ROV': lat,
+                    'lon_ROV': lon,
+                    'cap_ROV': yaw,
+                    'vn_ROV':  vn,
+                    've_ROV':  ve,
+                    'vd_ROV':  vd
+                }
 
-            # # [Step 4] dx velocity log
-            # v_h = float(np.sqrt(gnss_msg.vn**2 + gnss_msg.ve**2))  # 수평속도 m/s
-            # dx  = float(sonar_msg.dx) if sonar_msg.dx > 0 else 0.05
-            # T_sec = 1.0
-            # travel = v_h * T_sec 
-            # self.get_logger().info(
-            #         f"[dx velocity] travel={travel:.4f}m, dx={dx:.4f}m "
-            #         f"(v={v_h:.3f}m/s, T={T_sec*1000:.1f}ms)"
-            # )
+                # Run processing pipeline
+                res = self.processor.process_ping(info, frame, nav_data)
 
-        except Exception as e:
-            self.get_logger().error(f"Error in ProcessingNode: {e}")
-            import traceback
-            self.get_logger().error(traceback.format_exc())
+                if res is None:
+                    continue
+
+                # Publish result messages
+                res_msg = SonarResult()
+                res_msg.header          = sonar_msg.header
+                res_msg.header.frame_id = "sonar_link"
+                res_msg.mosaic    = self.ndarray_to_image(res['img_son_display'], res_msg.header)
+                res_msg.detection = self.ndarray_to_image(res['img_det_display'], res_msg.header)
+                
+                res_msg.sonar_pixel_x = float(res['img_son_display'].shape[1])
+                res_msg.sonar_pixel_y = float(res['img_son_display'].shape[0])
+                
+                res_msg.iping   = int(res['iping'])
+                res_msg.ddmin   = float(res['ddmin'])
+                res_msg.flag_ok = int(res['flag_OK'])
+
+                res_msg.cc2         = self.to_float_list(res.get('cc2'))
+                res_msg.bb2         = self.to_float_list(res.get('bb2'))
+                res_msg.tracked     = self.to_float_list(res.get('tracked'))
+                res_msg.x_cable_img = self.to_float_list(res.get('x_cable_img'))
+                res_msg.y_cable_img = self.to_float_list(res.get('y_cable_img'))
+
+                res_msg.x_fls   = float(res['x_fls'])
+                res_msg.y_fls   = float(res['y_fls'])
+                res_msg.yaw_fls = float(res['yaw_fls'])
+                res_msg.lat_cable = float(res.get('lat_cable', 0.0))
+                res_msg.lon_cable = float(res.get('lon_cable', 0.0))
+
+                if rclpy.ok():
+                    self.result_pub.publish(res_msg)
+                    self.mosaic_pub.publish(res_msg.mosaic)
+                    self.detection_pub.publish(res_msg.detection)
+
+            except Exception as e:
+                # Log only if ROS context is alive
+                if rclpy.ok():
+                    self.get_logger().error(f"Error in Worker Thread: {e}")
+                    import traceback
+                    self.get_logger().error(traceback.format_exc())
+            finally:
+                self.job_queue.task_done()
 
 
 def main(args=None):
@@ -142,12 +268,19 @@ def main(args=None):
     except KeyboardInterrupt:
         pass
     finally:
-        node.processor.save_kml("/tmp/cable_detections_realtime.kml")
-        node.destroy_node()
+        # Finish pending queue tasks before saving results
         try:
-            rclpy.shutdown()
-        except Exception:
+            node.job_queue.join()
+        except KeyboardInterrupt:
             pass
+        # Save PNG, TXT, KML to save_temp folder
+        node.processor.save_all_results(out_dir="save_temp")
+        node.destroy_node()
+        if rclpy.ok():
+            try:
+                rclpy.shutdown()
+            except Exception:
+                pass
 
 if __name__ == '__main__':
     main()

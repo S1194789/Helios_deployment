@@ -85,6 +85,8 @@ class PipelineProfiler:
             print("-"*60)
             print(f"  Max theoretical Hz : {1000/mean_total:.2f} Hz  (1/mean_total)")
         print("="*60 + "\n")
+        import sys
+        sys.stdout.flush()
 
     # ------------------------------------------------------------------ #
     # CSV 

@@ -14,6 +14,7 @@ class MosaicBuilder:
         self._ncfg       = cfg.navigation
         self._normalizer = normalizer
         self._src        = src
+        self._mask_cache = {}
 
     # ------------------------------------------------------------------ #
     # external call functions
@@ -49,7 +50,7 @@ class MosaicBuilder:
         return img_FLS_tout, img_FLS_mask_tout
 
     def mosaic_FLS_nav_function(self, img_FLS_tout, img_FLS_mask_tout, iping_deb, iping_fin,
-                            depx_cum, depy_cum, cap_ROV, cap_cable, info):
+                            depx_cum, depy_cum, cap_ROV, cap_cable, info, cap_ROV_per_ping=None):
         import time
 
         dist_min_sonar_echant, dist_max_sonar_echant = self._dist_min_max(info)
@@ -105,6 +106,10 @@ class MosaicBuilder:
         else:
             blend_mode = self._mcfg.get('blend_mode', 'average')
 
+            # Preallocate warp buffers to avoid memory allocation in the loop
+            warp_buf_img = np.empty((H_padded, W_padded), dtype=np.float32)
+            warp_buf_mask = np.empty((H_padded, W_padded), dtype=np.float32)
+
             for k in range(len(img_FLS_tout)):
                 img_k = img_FLS_tout[k]
                 if img_k is None:
@@ -116,21 +121,29 @@ class MosaicBuilder:
                 depx_encours = depx_cum[iping_deb + k] - depx_cum[iping_deb]
                 depy_encours = depy_cum[iping_deb + k] - depy_cum[iping_deb]
 
-                # pad 없이 tx/ty에 excur offset 직접 포함
-                tx = depx_encours + excur_x
-                ty = -depy_encours + excur_y
+                # MATLAB formulation does not rotate the displacement vector 
+                # because the images are already rotated to the global UTM orientation.
+                depx_img = depx_encours
+                depy_img = depy_encours
+
+                tx = depx_img + excur_x
+                ty = -depy_img + excur_y
 
                 M = np.float32([[1, 0, tx], [0, 1, ty]])
-                img_k = cv2.warpAffine(
-                    img_k, M, (W_padded, H_padded),   # 출력 크기만 padded size로
+                cv2.warpAffine(
+                    img_k, M, (W_padded, H_padded),
+                    dst=warp_buf_img,
                     flags=cv2.INTER_LINEAR,
                     borderMode=cv2.BORDER_CONSTANT,
                     borderValue=0.0,
                 )
-                mask_k = (img_k > 0).astype(np.float32)
+                cv2.threshold(warp_buf_img, 0.0, 1.0, cv2.THRESH_BINARY, dst=warp_buf_mask)
 
-                apex_col_k = (W_fls_orig / 2.0) + excur_x + depx_encours
-                apex_row_k = (H_fls_orig - 1)   + excur_y - depy_encours
+                img_k = warp_buf_img
+                mask_k = warp_buf_mask
+
+                apex_col_k = (W_fls_orig / 2.0) + excur_x + depx_img
+                apex_row_k = (H_fls_orig - 1)   + excur_y - depy_img
                 apex_list.append((apex_col_k, apex_row_k))
 
                 if blend_mode == 'max':
@@ -143,10 +156,11 @@ class MosaicBuilder:
             if blend_mode == 'average':
                 nonzero = img_FLS_mask_mos > 0
                 img_FLS_mos[nonzero] /= img_FLS_mask_mos[nonzero]
+                np.nan_to_num(img_FLS_mos, copy=False, nan=0.0, posinf=0.0, neginf=0.0)
 
         img_FLS_mos_display = img_FLS_mos.copy()
 
-        # ── [C] detection limit + rotation + crop ────────────────────────
+        # ── [C] detection limit + rotation + crop ────────────────────
         t_c = time.perf_counter()
 
         if int(self._mcfg.opt_reduit_img_detec) == 1:
@@ -154,11 +168,27 @@ class MosaicBuilder:
                 img_FLS_mos, img_FLS_mask_mos, info.dx
             )
 
+        # Skip redundant copy since polar transform is calculated first
+        img_before_crop = None
+
+        # Generate polar image before rotation/crop operations
+        apex_col_mean = np.mean([p[0] for p in apex_list])
+        apex_row_mean = np.mean([p[1] for p in apex_list])
+        resol = info.dx
+        
+        if int(self._mcfg.get('flag_polar', 0)) == 1:
+            img_polar, img_polar_mask, theta_min, theta_max, r_max = self._cartesian_to_polar(
+                img_FLS_mos_display, apex_col_mean, apex_row_mean, resol
+            )
+        else:
+            img_polar, img_polar_mask, theta_min, theta_max, r_max = None, None, 0, 0, 0
+
         if int(self._mcfg.flag_rotate_cable) == 1:
             angle               = -90.0 + cap_cable
             img_FLS_mos         = imrotate(img_FLS_mos,         angle)
             img_FLS_mos_display = imrotate(img_FLS_mos_display, angle)
-            img_FLS_mask_mos    = imrotate(img_FLS_mask_mos,    angle)
+            # Rotate mask using NEAREST interpolation
+            img_FLS_mask_mos    = imrotate(img_FLS_mask_mos,    angle, flags=cv2.INTER_NEAREST)
             img_FLS_mask_mos    = (img_FLS_mask_mos > 0).astype(np.float32)
 
             cx    = W_padded / 2.0
@@ -169,16 +199,14 @@ class MosaicBuilder:
             for (col, row) in apex_list:
                 dc = col - cx
                 dr = row - cy
-                new_col = cx + cos_a * dc - sin_a * dr
-                new_row = cy + sin_a * dc + cos_a * dr
+                new_col = cx + cos_a * dc + sin_a * dr
+                new_row = cy - sin_a * dc + cos_a * dr
                 rotated.append((new_col, new_row))
             apex_list = rotated
 
         lims_mos = [0, img_FLS_mos.shape[0], 0, img_FLS_mos.shape[1]]
         H_full   = img_FLS_mos.shape[0]
         W_full   = img_FLS_mos.shape[1]
-
-        img_before_crop = img_FLS_mos.copy()
 
         if int(self._mcfg.icrop_mos) == 1:
             rows, cols = np.where(img_FLS_mask_mos > 0)
@@ -206,24 +234,14 @@ class MosaicBuilder:
             apex_col_mean = img_FLS_mos.shape[1] / 2.0
             apex_row_mean = img_FLS_mos.shape[0] / 2.0
 
-        # ── [E] polar transform ───────────────────────────────────────
-        flag_polar = int(self._mcfg.get('flag_polar', 0))
-        if flag_polar == 1:
-            apex_col_bc = apex_col_mean + jmini
-            apex_row_bc = apex_row_mean + imini
-            img_polar, img_polar_mask, theta_min, theta_max, r_max = self._cartesian_to_polar(
-                img_before_crop, apex_col_bc, apex_row_bc, info.dx
-            )
-        else:
-            img_polar, img_polar_mask = None, None
-            theta_min, theta_max, r_max = 0.0, 0.0, 0.0
+        # Polar image already computed
 
         t_d = time.perf_counter()
 
-        print(f"[mosaic] last_ping={1000*(t_b-t_a):.0f}ms  "
-              f"blend_loop={1000*(t_c-t_b):.0f}ms  "
-              f"post={1000*(t_d-t_c):.0f}ms  "
-              f"total={1000*(t_d-t_a):.0f}ms")
+        # print(f"[mosaic] last_ping={1000*(t_b-t_a):.0f}ms  "
+        #       f"blend_loop={1000*(t_c-t_b):.0f}ms  "
+        #       f"post={1000*(t_d-t_c):.0f}ms  "
+        #       f"total={1000*(t_d-t_a):.0f}ms")
 
         img_det_display = img_FLS_mos
         img_det_mask    = img_FLS_mask_mos
@@ -240,27 +258,25 @@ class MosaicBuilder:
     # ------------------------------------------------------------------ #
 
 ###-------- detection limit apply --------###
-    def _apply_detection_limit(self, img_FLS_mos: np.ndarray, img_FLS_mask_mos: np.ndarray, dx: float):
+    def _apply_detection_limit(self, img_FLS_mos, img_FLS_mask_mos, dx):
         dist_min_detec = float(self._mcfg.dist_min_detec)
         dist_max_detec = float(self._mcfg.dist_max_detec)
         rayon_int = int(np.floor(dist_min_detec / dx + 0.5))
         rayon_ext = int(np.floor(dist_max_detec / dx + 0.5))
-        # 각각 최소 거리와 최대 거리를 픽셀 단위로 변환한 값
         H, W = img_FLS_mask_mos.shape
 
-        x_img = np.linspace(-W / 2.0, W / 2.0, W)
-        y_img = np.linspace(-H / 2.0, H / 2.0, H)
-        #이미지의 x축, y축 좌표를 생성
-        X_img, Y_img = np.meshgrid(x_img, y_img)
-        #각 중심에서의 거리를 계산
-        R_img = np.sqrt(X_img ** 2 + Y_img ** 2)
-        img_FLS_mask_detect = np.ones_like(img_FLS_mask_mos)
-        img_FLS_mask_detect[R_img <= rayon_int] = 0.0
-        img_FLS_mask_detect[R_img >= rayon_ext] = 0.0
+        cache_key = (H, W, dx, rayon_int, rayon_ext)
+        if cache_key in self._mask_cache:
+            mask_to_zero = self._mask_cache[cache_key]
+        else:
+            x_img = np.linspace(-W / 2.0, W / 2.0, W, dtype=np.float32)
+            y_img = np.linspace(-H / 2.0, H / 2.0, H, dtype=np.float32)
+            R_img_sq = (x_img**2)[None, :] + (y_img**2)[:, None]
+            mask_to_zero = (R_img_sq <= rayon_int**2) | (R_img_sq >= rayon_ext**2)
+            self._mask_cache[cache_key] = mask_to_zero
 
-        img_FLS_mos      = img_FLS_mos      * img_FLS_mask_detect
-        img_FLS_mask_mos = img_FLS_mask_mos * img_FLS_mask_detect
-
+        img_FLS_mos[mask_to_zero] = 0.0
+        img_FLS_mask_mos[mask_to_zero] = 0.0
         return img_FLS_mos, img_FLS_mask_mos
 
 ### --------- ping img preprocessing --------###
@@ -311,25 +327,19 @@ class MosaicBuilder:
                 img, info.theta, info.offset, resol
             )
 
-        # 소나 센서(Apex) 중심 회전: 
-        # vstack으로 이미지가 2배가 되었으므로, 원점은 이미지의 정중앙(H, W/2)에 위치합니다.
-        H_orig, W_orig = img_FLS.shape[:2]  # vstack 전의 높이, 너비
+        # Rotation centered on sonar sensor apex
+        H_orig, W_orig = img_FLS.shape[:2]
         img_FLS = np.vstack([img_FLS, np.zeros_like(img_FLS)])
         
-        # vstack 후 Apex 위치는 정확히 (H_orig-1, W_orig/2) 입니다.
-        # (OpenCV center는 (x, y) 순서이므로 (W_orig/2, H_orig-1))
-        # 가로가 열이고 width, 세로가 행이자 height
         sonar_center = (W_orig / 2.0, float(H_orig - 1))
-        # 방어용 코드 cap idx
-        cap_idx = min(iping, len(cap_ROV) - 1) # 만약 iping 이 길이보다 크면 마지막값 사용 
-        # MATLAB 원본 공식을 따름: angle = -cap_ROV + delta_cap_FLS
-        # 주의: delta_cap_FLS가 양수이면 반시계방향(Port), 음수이면 시계방향(Starboard) 회전입니다.
+        cap_idx = min(iping, len(cap_ROV) - 1)
+        # Follow MATLAB formulation: angle = -cap_ROV + delta_cap_FLS
         angle   = -float(cap_ROV[cap_idx]) + delta_cap_FLS
         img_FLS = imrotate(img_FLS, angle, center=sonar_center)
 
         img_FLS_mask = np.zeros_like(img_FLS)
         img_FLS_mask[img_FLS > 0] = 1.0
-        img_FLS = img_FLS.astype(np.float32)  # ← 추가
+        img_FLS = img_FLS.astype(np.float32)
         img_FLS_mask = img_FLS_mask.astype(np.float32)
         return img_FLS, img_FLS_mask
 
@@ -352,35 +362,47 @@ class MosaicBuilder:
 ### --------- cartesian to polar --------###
     def _cartesian_to_polar(self, img, apex_col, apex_row, dx, nr=1000, ntheta=1000):
         H, W = img.shape
-        COL, ROW = np.meshgrid(np.arange(W), np.arange(H))
-        DC = COL - apex_col
-        DR = ROW - apex_row
-
-        R_grid     = np.sqrt(DC**2 + DR**2) * dx
-        THETA_grid = np.degrees(np.arctan2(DR, DC))
-
-        mask = img > 0
-        if mask.sum() == 0:
+        rows, cols = np.nonzero(img)
+        if len(rows) == 0:
             return (np.zeros((nr, ntheta), dtype=np.float32),
                     np.zeros((nr, ntheta), dtype=np.float32),
                     0.0, 0.0, 0.0)
 
-        r_max     = float(R_grid[mask].max())
-        theta_min = float(THETA_grid[mask].min())
-        theta_max = float(THETA_grid[mask].max())
+        dc_nonzero = cols - apex_col
+        dr_nonzero = rows - apex_row
+        r_nonzero = np.sqrt(dc_nonzero**2 + dr_nonzero**2) * dx
+        theta_nonzero = np.degrees(np.arctan2(dr_nonzero, dc_nonzero))
+
+        r_max = float(r_nonzero.max())
+
+        # ----- Wrap-around prevention logic -----
+        # Calculate true center direction using vector mean
+        S = np.sin(np.radians(theta_nonzero))
+        C = np.cos(np.radians(theta_nonzero))
+        front_angle = np.degrees(np.arctan2(np.mean(S), np.mean(C)))
+
+        # Convert to relative angle (-180 to +180)
+        THETA_rel = (theta_nonzero - front_angle + 180) % 360 - 180
+
+        # Extract relative angle bounds
+        theta_min_rel = float(THETA_rel.min())
+        theta_max_rel = float(THETA_rel.max())
 
         r_axis     = np.linspace(0, r_max, nr)
-        theta_axis = np.linspace(theta_min, theta_max, ntheta)
+        theta_axis_rel = np.linspace(theta_min_rel, theta_max_rel, ntheta)
 
-        THETA_mesh, R_mesh = np.meshgrid(theta_axis, r_axis)
-        r_px   = R_mesh / dx
-        dc_map = r_px * np.cos(np.radians(THETA_mesh))
-        dr_map = r_px * np.sin(np.radians(THETA_mesh))
+        THETA_mesh_rel, R_mesh = np.meshgrid(theta_axis_rel, r_axis)
+        r_px = R_mesh / dx
 
-        col_map = (apex_col + dc_map).astype(np.float32)  # map1
-        row_map = (apex_row + dr_map).astype(np.float32)  # map2
+        # Revert to absolute angles for mapping
+        THETA_abs_mesh = np.radians(THETA_mesh_rel + front_angle)
 
-        # cv2.remap
+        dc_map = r_px * np.cos(THETA_abs_mesh)
+        dr_map = r_px * np.sin(THETA_abs_mesh)
+
+        col_map = (apex_col + dc_map).astype(np.float32)
+        row_map = (apex_row + dr_map).astype(np.float32)
+
         img_polar = cv2.remap(
             img.astype(np.float32), col_map, row_map,
             interpolation=cv2.INTER_LINEAR,
@@ -389,6 +411,9 @@ class MosaicBuilder:
         )
 
         img_polar_mask = (img_polar > 0).astype(np.float32)
+
+        theta_min = front_angle + theta_min_rel
+        theta_max = front_angle + theta_max_rel
 
         return img_polar, img_polar_mask, theta_min, theta_max, r_max
 
@@ -399,7 +424,7 @@ class MosaicBuilder:
     def _imtranslate(self, img: np.ndarray, tx: float, ty: float) -> np.ndarray:
         """MATLAB: imtranslate(img, [tx, ty])"""
         H, W = img.shape[:2]
-        M = np.float32([[1, 0, tx], [0, 1, ty]]) # tx ty 만큼 밀어라
+        M = np.float32([[1, 0, tx], [0, 1, ty]])
         
         return cv2.warpAffine(
             img, M, (W, H),
@@ -408,15 +433,15 @@ class MosaicBuilder:
             borderValue=0.0,
         )
 
-def imrotate(img: np.ndarray, angle_deg: float, center: tuple = None) -> np.ndarray:
-    """MATLAB: imrotate(img, angle_deg, 'bilinear', 'crop') — 크기 보존 이미지 회전"""
+def imrotate(img: np.ndarray, angle_deg: float, center: tuple = None, flags=cv2.INTER_LINEAR) -> np.ndarray:
+    """ MATLAB-compatible bilinear image rotation with crop """
     H, W = img.shape[:2]
     if center is None:
         center = (W / 2.0, H / 2.0)
     M = cv2.getRotationMatrix2D(center, angle_deg, 1.0)
     return cv2.warpAffine(
         img, M, (W, H),
-        flags=cv2.INTER_LINEAR,
+        flags=flags,
         borderMode=cv2.BORDER_CONSTANT,
         borderValue=0.0,
     )

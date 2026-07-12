@@ -16,16 +16,16 @@ class SonarNode(Node):
     def __init__(self):
         super().__init__('blueview_sonar_node')
 
-        # ── 1. parameters declaration ──────────────────────────────
+        # ----- 1. Declare parameters -----
         self.declare_parameters(
             namespace='',
             parameters=[
                 ('ip',          '10.43.20.29'),
                 ('lib_path',    _DEFAULT_LIB_PATH),
-                ('publish_rate', 2.0),
+                ('publish_rate', 1.0),
                 ('frequency',    2250), # default value
-                ('range_start',  0.5),
-                ('range_stop',   7.0),
+                ('range_start',  3.0),
+                ('range_stop',   10.0),
             ]
         )
 
@@ -33,13 +33,13 @@ class SonarNode(Node):
         self.lib_path = self.get_parameter('lib_path').value
         self.ping_counter = 0
 
-        # ── 1. connect ──────────────────────────────────────────────
+        # ----- 2. Connect to live sonar -----
         self.source = LiveSonarSource(self.ip, self.lib_path,cfg=cfg_data)
         if not self.source.connect():
             self.get_logger().error("[sonarlive] failed to connect")
             return
 
-        # ── 2. head selection (Automatic from parameters) ────────────────
+        # ----- 3. Select active head -----
         available = list(self.source.head_dic.keys())
         
         # get value from launch file or default parameter
@@ -52,13 +52,13 @@ class SonarNode(Node):
             self.get_logger().error(f"[sonarlive] select_head({freq}) failed")
             return
 
-        # ── 3. range (Automatic from parameters) ─────────────────────
+        # ----- 4. Configure range limits -----
         r_start = self.get_parameter('range_start').value
         r_stop  = self.get_parameter('range_stop').value
         self.source.set_range(r_start, r_stop)
         self.add_on_set_parameters_callback(self.parameter_callback)
 
-        # ── 5. Publisher / timer ────────────────────────────────
+        # ----- 5. Setup ROS publishers and timer -----
         self.publisher_ = self.create_publisher(SonarInfo, 'sonar/info',      10)
         self.image_pub  = self.create_publisher(Image,     'sonar/image_raw', 10)
         self.fan_pub    = self.create_publisher(Image,     'sonar/image_fan', 10)
@@ -66,8 +66,7 @@ class SonarNode(Node):
         period = 1.0 / self.get_parameter('publish_rate').value
         self.timer = self.create_timer(period, self.timer_callback)
 
-
-        # ── 6. Services ─────────────────────────────────────────
+        # ----- 6. Setup ROS services -----
         self.srv_frequency = self.create_service(
             SetFrequency,
             'sonar/set_frequency',

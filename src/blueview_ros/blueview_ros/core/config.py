@@ -35,12 +35,8 @@ except Exception as e:
 
 
 class TemplateManager:
-    """
-    MATLAB:
-        cable = load([loc_cable, '\', fic_cable]);
-        % fic_cable 안의 변수 중 첫 번째 배열을 cable_conv로 사용
-    """
     def __init__(self, cfg):
+        # Init configurations
         self._dcfg = cfg.detection
         self._cable_conv: np.ndarray = None
         self._load()
@@ -50,6 +46,7 @@ class TemplateManager:
         return self._cable_conv
 
     def _load(self):
+        # Load template file
         loc  = config_path(self._dcfg.loc_cable)
         fic  = self._dcfg.fic_cable
 
@@ -59,6 +56,7 @@ class TemplateManager:
 
         data = scipy.io.loadmat(str(path))
 
+        # Extract array variables
         for key, val in data.items():
             if key.startswith('_'):
                 continue

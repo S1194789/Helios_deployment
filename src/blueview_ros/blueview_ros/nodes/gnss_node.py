@@ -44,7 +44,7 @@ class GnssNode(Node):
         # velocity (fill with 0.0 as default)
         g_msg.vn = 0.0
         g_msg.ve = 0.0
-        g_msg.vd = 0.0 # <ㅡ need to fix !!!!!!!!!!!!!!!!!!!!!!1
+        g_msg.vd = 0.0 # TODO: Need to implement velocity down component
         
         # ----- 3. publish -----
         self.gnss_pub.publish(g_msg)
@@ -58,7 +58,10 @@ def main(args=None):
         pass
     finally:
         node.destroy_node()
-        rclpy.shutdown()
+        try:
+            rclpy.shutdown()
+        except Exception:
+            pass
 
 if __name__ == '__main__':
     main()
