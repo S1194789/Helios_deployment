@@ -126,9 +126,9 @@ def run_continuous_tracker(
         verbose=False,
         viewer=None):
     """
-    FLS-only 연속 트래커
+    FLS-only continuous tracker.
     """
-    # ── 초기화 ──────────────────────────────────────────────────────────
+    # --- Initialization ---
     tracks           = []
     candidate_tracks = []
     history          = []
@@ -192,7 +192,7 @@ def run_continuous_tracker(
     cable_prior[0] = cd.Interval(theta_cw - np.deg2rad(30.0), theta_cw + np.deg2rad(30.0))
     cable_prior[1] = cd.Interval(rho_cw - 2.0, rho_cw + 2.0)
 
-    # ── 관측 업데이트 버퍼 초기화 ──
+    # --- Initialize observation buffers ---
     img_FLS_tout = None
     img_FLS_mask_tout = None
     last_processed_ping = None
@@ -205,14 +205,14 @@ def run_continuous_tracker(
 
     print(f"\n=== Continuous Tracker  pings [{iping_start} ~ {iping_end}] ===")
 
-    # ── 메인 루프 ────────────────────────────────────────────────────────
+    # --- Main loop ---
     for i in range(iping_start, iping_end, pas):
 
         x_cur, y_cur, psi_cur = (x_FLS_local[i],
                                  y_FLS_local[i],
                                  psi_usv[i])
 
-        # ── DET ON/OFF 판단 ──
+        # --- Evaluate DET ON/OFF ---
         cable_prior_fls = world_box_to_fls(cable_prior, x_cur, y_cur, psi_cur)
         if int(cfg.mosaic.flag_rotate_cable) == 1:
             psi_usv_unrot = np.deg2rad(cap_ROV[i] - delta_cap_FLS)
@@ -221,7 +221,7 @@ def run_continuous_tracker(
         else:
             det_on = not (cable_prior_fls & fov_box).is_empty()
 
-        # ── DET 전환 처리 ──
+        # --- Handle DET transition ---
         if det_on != det_active_prev:
             if det_on:
                 print(f"   >>> [DET ON ] Sonar detection active (matching started)")
@@ -229,7 +229,7 @@ def run_continuous_tracker(
                 print(f"   >>> [DET OFF] Sonar detection inactive: {len(tracks)} tracks frozen")
             det_active_prev = det_on
 
-        # ── 관측 로드 & Prior gating ──
+        # --- Load observations & prior gating ---
         img_display = apex_col = apex_row = psi_val = None
         img_son_disp = cc2 = bb2 = None
         obs_clean = []
@@ -351,7 +351,7 @@ def run_continuous_tracker(
             # print(f"ping {i:4d} | DET=OFF |")
             pass
 
-        # ── 첫 ping 초기화 ──
+        # --- First ping initialization ---
         if i == iping_start:
             if det_on and obs_clean:
                 for ob in obs_clean:
@@ -366,7 +366,7 @@ def run_continuous_tracker(
             x_prev, y_prev, psi_prev = x_cur, y_cur, psi_cur
             continue
 
-        # ── Motion delta ──
+        # --- Calculate motion delta ---
         dE    = x_cur - x_prev
         dN    = y_cur - y_prev
         d_psi = np.arctan2(np.sin(psi_cur - psi_prev),
@@ -374,7 +374,7 @@ def run_continuous_tracker(
         dx_local = dE * np.cos(psi_prev) - dN * np.sin(psi_prev)
         dy_local = dE * np.sin(psi_prev) + dN * np.cos(psi_prev)
 
-        # ── 예측 & 매칭 ──
+        # --- Predict and associate ---
         new_tracks      = []
         preds_log       = []
         matched_list    = []
@@ -428,7 +428,7 @@ def run_continuous_tracker(
                     else:
                         new_tracks.append((box, label, consec, 'frozen', freeze_pose, pc))
 
-            # 신규 트랙 생성 (매칭 안 된 관측)
+            # Create new tracks for unmatched observations
             for k, ob in enumerate(obs_clean):
                 if unmatched_only and k in matched_obs_indices:
                     continue
@@ -441,7 +441,7 @@ def run_continuous_tracker(
                 else:
                     new_tracks.append((box, label, consec, 'frozen', freeze_pose, pc))
 
-        # ── 중복 제거 ──
+        # --- Deduplication ---
         dedup = {}
         for box, label, consec, state, freeze_pose, pc in new_tracks:
             key = str(box)
@@ -451,7 +451,7 @@ def run_continuous_tracker(
 
         candidate_tracks.extend(candidate_new)
 
-        # ── 상태·로그 업데이트 ──
+        # --- Update state and log ---
         x_prev, y_prev, psi_prev = x_cur, y_cur, psi_cur
         history.append((i, len(tracks), det_on))
         results_log[i] = {
@@ -460,7 +460,7 @@ def run_continuous_tracker(
             'tracks': [None] * len(tracks),
         }
 
-        # ── 실시간 시각화 업데이트 ──
+        # --- Update real-time viewer ---
         if det_on and viewer is not None:
             try:
                 from utils.geo_converter import GeoConverter
@@ -508,7 +508,7 @@ def run_continuous_tracker(
             if i % 100 == 0 or i == iping_end - pas:
                 print(f"   ping {i:4d} | active={len(tracks)}")
 
-    # ── 루프 종료: FLS → World 변환 (1회) ──────────────────────────────
+    # --- Transform FLS tracks to World coordinates ---
     final_world_tracks = []
     for box, label, consec, state, freeze_pose, pc in tracks:
         if state == 'active':

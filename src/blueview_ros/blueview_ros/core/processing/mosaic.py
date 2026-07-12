@@ -257,7 +257,7 @@ class MosaicBuilder:
     # Common internal functions
     # ------------------------------------------------------------------ #
 
-###-------- detection limit apply --------###
+    # --- Apply detection limits ---
     def _apply_detection_limit(self, img_FLS_mos, img_FLS_mask_mos, dx):
         dist_min_detec = float(self._mcfg.dist_min_detec)
         dist_max_detec = float(self._mcfg.dist_max_detec)
@@ -279,7 +279,7 @@ class MosaicBuilder:
         img_FLS_mask_mos[mask_to_zero] = 0.0
         return img_FLS_mos, img_FLS_mask_mos
 
-### --------- ping img preprocessing --------###
+    # --- Ping image preprocessing ---
     def _preprocess_ping(self, iping, dist_min_sonar_echant, dist_max_sonar_echant, info, crop=True):
         frame = self._src.read_ping(iping)
         if frame is None or frame.img is None:
@@ -311,8 +311,7 @@ class MosaicBuilder:
             img[dist_max_sonar_echant :, :] = 0.0
         return img
 
-### --------- ping img conversion from polar to cartesian -------###
-
+    # --- Polar to Cartesian transform ---
     def _ping_imgFLS(self, img, iping, cap_ROV, info):
         # img FLS = rotated cartesian image by cap_ROV
         delta_cap_FLS = float(self._ncfg.delta_cap_FLS)
@@ -343,8 +342,7 @@ class MosaicBuilder:
         img_FLS_mask = img_FLS_mask.astype(np.float32)
         return img_FLS, img_FLS_mask
 
-### --------- ping img min max distance for mosaic --------###
-
+    # --- Get sonar min/max bounds ---
     def _dist_min_max(self, info):
         resol          = info.dx
         dist_min_sonar = self._mcfg.dist_min_sonar
@@ -359,7 +357,7 @@ class MosaicBuilder:
 
         return dist_min_sonar_echant, dist_max_sonar_echant
 
-### --------- cartesian to polar --------###
+    # --- Cartesian to Polar transform ---
     def _cartesian_to_polar(self, img, apex_col, apex_row, dx, nr=1000, ntheta=1000):
         H, W = img.shape
         rows, cols = np.nonzero(img)
