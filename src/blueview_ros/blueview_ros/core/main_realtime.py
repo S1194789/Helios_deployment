@@ -17,6 +17,7 @@ sys.path.insert(0, str(core_dir))
 sys.path.insert(0, str(core_dir.parent.parent))
 
 import numpy as np
+import cv2
 from blueview_ros.core.utils.geo_converter import GeoConverter
 from blueview_ros.core.config import cfg_data, TemplateManager
 from blueview_ros.core.processing.normalization import Normalizer
@@ -65,6 +66,14 @@ class RealtimePipeline:
 
         # Start timing
         self.profiler = PipelineProfiler()
+
+        # Print active tracker mode
+        if self.flag_interval == 1:
+            print("\n>>> [Tracker Mode] ACTIVE: Interval Tracker <<<\n")
+        else:
+            print("\n>>> [Tracker Mode] ACTIVE: Kalman Filter Tracker <<<\n")
+        import sys
+        sys.stdout.flush()
 
     def _dist_min_max(self, info):
         mcfg = self.cfg.mosaic
@@ -287,6 +296,7 @@ class RealtimePipeline:
         self.profiler.end('mosaic')
 
         # Save pre-rotated frame
+        lims_mos_orig = list(lims_mos)
         img_det_mask_orig = img_det_mask.copy()
         img_son_display_orig = img_son_display.copy()
 
@@ -368,15 +378,14 @@ class RealtimePipeline:
         self.profiler.end('total')
 
         # Commit timing
-        self.profiler.commit(self.iping)
+        self.profiler.commit(self.iping - 1)
 
         # Print status
-        if self.iping % 200 == 0 and self.iping > 0:
+        if (self.iping - 1) % 200 == 0 and (self.iping - 1) > 0:
             self.profiler.report()
 
         # Update distance
         self.prev_ddmin = curr_ddmin
-        self.iping     += 1
 
         # Save history
         self.x_FLS_history.pop(0)
@@ -388,6 +397,27 @@ class RealtimePipeline:
         lon_detec = 0.0
         Centre_encours = tracked_temp
         if flag_OK_val == 1 and isinstance(Centre_encours, np.ndarray) and Centre_encours.ndim == 2:
+            if self.flag_interval == 1 and self.flag_rotate_cable == 1:
+                # Rotate from cable-aligned cropped coordinates to geo-oriented cropped coordinates
+                H_full, W_full = img_full_shape
+                center = (W_full / 2.0, H_full / 2.0)
+                reverse_angle = 90.0 - cap_cable
+                M = cv2.getRotationMatrix2D(center, reverse_angle, 1.0)
+                
+                imini_r, _, jmini_r, _ = lims_mos_orig
+                imini_g, _, jmini_g, _ = lims_mos
+                
+                Centre_geo = []
+                for ii in range(len(Centre_encours)):
+                    col_full = Centre_encours[ii, 0] + jmini_r
+                    row_full = Centre_encours[ii, 1] + imini_r
+                    pt_rot = M @ np.array([col_full, row_full, 1.0])
+                    col_geo = pt_rot[0] - jmini_g
+                    row_geo = pt_rot[1] - imini_g
+                    Centre_geo.append([col_geo, row_geo])
+                Centre_encours = np.array(Centre_geo)
+                tracked_temp = Centre_encours
+
             for ii in range(len(Centre_encours)):
                 x_enc = float(Centre_encours[ii, 0]) * info.dx
                 y_enc = float(Centre_encours[ii, 1]) * info.dx

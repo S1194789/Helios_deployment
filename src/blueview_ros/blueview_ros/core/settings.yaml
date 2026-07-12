@@ -119,7 +119,7 @@ mosaic:
   flag_polar: 0
   blend_mode: 'average'          # 'max': 고선명(MIP), 'average': 노이즈 제거
   Nping_mos: 10             # 모자이크 윈도우 크기
-  dist_min_sonar: 3            # 지도상 근거리 노이즈 제거 (m)
+  dist_min_sonar: 4            # 지도상 근거리 노이즈 제거 (m)
   dist_max_sonar: -1           # -1: 전체 사거리 사용
   flag_rotate_cable: 0        # 케이블 방향 회전 여부
   cap_cable: "auto"            # 회전 각도 (숫자 또는 "auto")
@@ -140,7 +140,7 @@ detection:
 
 # 7. [tracking/cable_tracker.py] - 칼만 필터 및 추적
 tracking:
-  interval: 1                   # 0: 기존 칼만 필터 트래커, 1: 인터벌 연속 트래커
+  interval: 1                  # 0: 기존 칼만 필터 트래커, 1: 인터벌 연속 트래커
   delta_err: 7 #10                # 최대 허용 오차
   dep_th: 10                    # 이론적 최대 이동량
   seuil_y_detec: 0.5             # 최초 탐지 허용 오차 (m)

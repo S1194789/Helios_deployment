@@ -41,8 +41,8 @@ class ProcessingNode(Node):
         self.worker_thread.start()
         
         # ----- 2. Subscribe to sonar and GNSS -----
-        self.sonar_sub = self.create_subscription(SonarInfo, 'sonar/info', self.sonar_callback, 10)
-        self.gnss_sub  = self.create_subscription(GnssInfo, 'gnss/info', self.gnss_callback, 100)
+        self.sonar_sub = self.create_subscription(SonarInfo, 'sonar/info', self.sonar_callback, 500)
+        self.gnss_sub  = self.create_subscription(GnssInfo, 'gnss/info', self.gnss_callback, 500)
         
         # ----- 3. Publish processing results -----
         self.result_pub    = self.create_publisher(SonarResult, 'sonar/result', 10)

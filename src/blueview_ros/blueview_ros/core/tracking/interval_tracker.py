@@ -16,9 +16,7 @@ HDG_ERR   = np.deg2rad(0.3795)
 RANGE_ERR = 0.006
 THETA_ERR = np.deg2rad(0.18)
 
-# ═════════════════════════════════════════════════════════════════════════════
-#  Coordinate Transformations
-# ═════════════════════════════════════════════════════════════════════════════
+# --- Coordinate Transformations ---
 
 def world_box_to_fls(box_world, x_usv, y_usv, psi_usv):
     """World → FLS (GNSS based)."""
@@ -107,9 +105,7 @@ def predict_fls_to_fls(box_fls, dx, dy, d_psi, pos_err=POS_ERR, hdg_err=HDG_ERR)
 
 
 
-# ═════════════════════════════════════════════════════════════════════════════
-#  FLS-Only Continuous Tracker
-# ═════════════════════════════════════════════════════════════════════════════
+# --- FLS-Only Continuous Tracker ---
 
 def run_continuous_tracker(
         iping_start,

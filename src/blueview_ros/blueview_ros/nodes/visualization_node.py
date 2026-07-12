@@ -34,10 +34,10 @@ class VisualizationNode(Node):
 
         # ----- 2. Subscribe to sonar data -----
         self.info_sub = self.create_subscription(
-            SonarInfo, 'sonar/info', self.info_callback, 10
+            SonarInfo, 'sonar/info', self.info_callback, 500
         )
         self.result_sub = self.create_subscription(
-            SonarResult, 'sonar/result', self.result_callback, 10
+            SonarResult, 'sonar/result', self.result_callback, 500
         )
 
     def info_callback(self, msg: SonarInfo):
@@ -123,12 +123,11 @@ def main(args=None):
         while rclpy.ok():
             executor.spin_once(timeout_sec=0.005)
             
-            while not node.result_queue.empty():
+            if not node.result_queue.empty():
                 r = node.result_queue.get()
                 node.draw_frame(r)
-                cv2.waitKey(1)
-                
-            if node.result_queue.empty():
+                cv2.waitKey(30)
+            else:
                 cv2.waitKey(1)
             
             is_visible = True

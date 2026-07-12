@@ -16,9 +16,7 @@ class MosaicBuilder:
         self._src        = src
         self._mask_cache = {}
 
-    # ------------------------------------------------------------------ #
-    # external call functions
-    # ------------------------------------------------------------------ #
+    # --- External call functions ---
 
     def mosaic_FLS_nav_init_function(self, iping_deb, cap_ROV, info):
         Nping_mos = int(self._mcfg.Nping_mos)
@@ -60,7 +58,7 @@ class MosaicBuilder:
         excur_x  = int(np.ceil(np.max(depx_seg) - np.min(depx_seg))) if len(depx_seg) > 0 else 0
         excur_y  = int(np.ceil(np.max(depy_seg) - np.min(depy_seg))) if len(depy_seg) > 0 else 0
 
-        # ── [A] last ping processing ────────────────────────────────────────
+        # --- [A] Last ping processing ---
         t_a = time.perf_counter()
 
         if self._src is None or not hasattr(self._src, 'read_ping'):
@@ -92,7 +90,7 @@ class MosaicBuilder:
         img_FLS_mos      = np.zeros((H_padded, W_padded), dtype=np.float32)
         img_FLS_mask_mos = np.zeros((H_padded, W_padded), dtype=np.float32)
 
-        # ── [B] cumulative blending loop ─────────────────────────────────────
+        # --- [B] Cumulative blending loop ---
         t_b = time.perf_counter()
         apex_list = []
 
@@ -160,7 +158,7 @@ class MosaicBuilder:
 
         img_FLS_mos_display = img_FLS_mos.copy()
 
-        # ── [C] detection limit + rotation + crop ────────────────────
+        # --- [C] Detection limit + rotation + crop ---
         t_c = time.perf_counter()
 
         if int(self._mcfg.opt_reduit_img_detec) == 1:
@@ -220,7 +218,7 @@ class MosaicBuilder:
                 img_FLS_mask_mos    = img_FLS_mask_mos[imini:imaxi, jmini:jmaxi]
                 lims_mos            = [imini, imaxi, jmini, jmaxi]
 
-        # ── [D] crop inverse + mean Apex ────────────────────────────────
+        # --- [D] Crop inverse + mean Apex ---
         imini, imaxi, jmini, jmaxi = lims_mos
         apex_list = [
             (col - jmini, row - imini)
@@ -251,11 +249,6 @@ class MosaicBuilder:
                 img_FLS_tout, img_FLS_mask_tout, lims_mos, (H_full, W_full),
                 apex_list, apex_col_mean, apex_row_mean, img_before_crop,
                 img_polar, img_polar_mask, theta_min, theta_max, r_max)
-
-
-    # ------------------------------------------------------------------ #
-    # Common internal functions
-    # ------------------------------------------------------------------ #
 
     # --- Apply detection limits ---
     def _apply_detection_limit(self, img_FLS_mos, img_FLS_mask_mos, dx):
@@ -415,9 +408,7 @@ class MosaicBuilder:
 
         return img_polar, img_polar_mask, theta_min, theta_max, r_max
 
-    # ------------------------------------------------------------------ #
-    # image translate and rotate
-    # ------------------------------------------------------------------ #
+    # --- Image translate and rotate ---
 
     def _imtranslate(self, img: np.ndarray, tx: float, ty: float) -> np.ndarray:
         """MATLAB: imtranslate(img, [tx, ty])"""

@@ -1,20 +1,4 @@
 # utils/profiler.py
-"""
-time measurement for pipeline
-    from utils.profiler import PipelineProfiler
-    profiler = PipelineProfiler()
-
-    profiler.start('preprocess')
-    ...
-    profiler.end('preprocess')
-
-    profiler.start('mosaic')
-    ...
-    profiler.end('mosaic')
-
-    profiler.report()          # terminal report
-    profiler.save_csv('log.csv')
-"""
 
 import time
 import csv
@@ -32,7 +16,7 @@ class PipelineProfiler:
         self._records: list = []   # list of dict per ping
         self._current: dict = {}
 
-    # --- Measurement stages ---
+    # --- Measurement ---
 
     def start(self, stage: str):
         self._t0[stage] = time.perf_counter()
@@ -45,14 +29,12 @@ class PipelineProfiler:
         return elapsed
 
     def commit(self, iping: int):
-        """Commit current ping measurements to records"""
         row = {'iping': iping}
         row.update(self._current)
         self._records.append(row)
         self._current = {}
 
-    # --- Terminal report generator ---
-
+    # --- Terminal Report ---
     def report(self):
         if not self._records:
             print("[Profiler] No data recorded.")
@@ -73,7 +55,7 @@ class PipelineProfiler:
             arr = np.array(vals)
             print(f"  {stage:<14} {arr.mean():>9.1f} {arr.min():>9.1f} {arr.max():>9.1f} {arr.std():>8.1f}")
 
-        # Hz estimation
+        # Estimate Hz
         total_vals = [r['total'] for r in self._records if 'total' in r]
         if total_vals:
             import numpy as np
@@ -84,8 +66,7 @@ class PipelineProfiler:
         import sys
         sys.stdout.flush()
 
-    # --- Save to CSV ---
-
+    # --- Save as CSV ---
     def save_csv(self, path: str = '/tmp/pipeline_profile.csv'):
         if not self._records:
             return
@@ -97,8 +78,7 @@ class PipelineProfiler:
             writer.writerows(self._records)
         print(f"[Profiler] Saved → {path}")
 
-    # --- Convert records to numpy arrays ---
-
+    # --- Numpy arrays ---
     def get_arrays(self):
         import numpy as np
         out = {'iping': np.array([r['iping'] for r in self._records])}
