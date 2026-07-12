@@ -12,9 +12,7 @@ class CableDetector:
         self._dcfg     = cfg.detection
         self._template = template_manager
 
-    # ------------------------------------------------------------------ #
-    # MAIN
-    # ------------------------------------------------------------------ #
+    # --- Main Pipeline ---
 
     def detect(self, img_det_display: np.ndarray, img_det_mask: np.ndarray,
                is_polar: bool = False,
@@ -47,9 +45,7 @@ class CableDetector:
 
         return cc2, bb2, C_maxi, c, seuil
 
-    # ------------------------------------------------------------------ #
-    # 1. fill + pad
-    # ------------------------------------------------------------------ #
+    # --- 1. Fill and pad image to avoid edge artifacts ---
 
     def _fill_and_pad(self, img_FLS, img_det_mask, cable_conv):
         H_init, W_init = img_FLS.shape
@@ -63,14 +59,14 @@ class CableDetector:
         else:
             moy = 0.0
 
-        # Preallocate single array of target size filled with mean background value
+        # Allocate padded image array with mean background value
         img_FLS_padded = np.full(
             (H_init + 2 * pad_h, W_init + 2 * pad_w),
             moy,
             dtype=np.float32
         )
 
-        # Copy valid elements to center slice
+        # Copy image to center of padded array
         center_view = img_FLS_padded[pad_h : pad_h + H_init, pad_w : pad_w + W_init]
         np.copyto(center_view, img_FLS, where=mask_positive)
 
@@ -78,21 +74,17 @@ class CableDetector:
 
         return img_FLS, H_init, W_init, pad_h, pad_w
 
-    # ------------------------------------------------------------------ #
-    # 2. template matching
-    # ------------------------------------------------------------------ #
+    # --- 2. Template matching ---
 
     def _template_match(self, img_FLS, cable_conv, H_init, W_init, pad_h, pad_w):
-        # Mathematically identical zero-mean template filter
+        # Zero-mean template filtering
         kern_diff = cable_conv - np.mean(cable_conv)
         c = np.abs(cv2.filter2D(img_FLS, -1, kern_diff, borderType=cv2.BORDER_REPLICATE))
         c = c[pad_h:pad_h + H_init, pad_w:pad_w + W_init]
 
         return c
 
-    # ------------------------------------------------------------------ #
-    # 3. detection
-    # ------------------------------------------------------------------ #
+    # --- 3. Blob extraction ---
 
     def extract_detections(self, c, img_det_mask):
         val_quantile = float(self._dcfg.val_quantile)
@@ -108,7 +100,7 @@ class CableDetector:
 
         imbincorr = c > seuil
 
-        # Perform C++ based connected components analysis in a single pass
+        # Connected components analysis
         num_labels, labels, stats, centroids = cv2.connectedComponentsWithStats(
             imbincorr.astype(np.uint8), connectivity=8
         )
@@ -119,22 +111,19 @@ class CableDetector:
         if num_labels <= 1:
             return np.zeros((0, 2)), np.zeros((0, 4)), C_maxi, seuil
 
-        # Filter out background (index 0) and filter by area
+        # Filter by area size
         valid_indices = np.where(stats[1:, cv2.CC_STAT_AREA] > seuil_aires)[0] + 1
 
         if len(valid_indices) == 0:
             return np.zeros((0, 2)), np.zeros((0, 4)), C_maxi, seuil
 
-        # stats columns: [left, top, width, height, area]
-        # centroids coordinates: [col_centroid, row_centroid]
+        # Get bounding boxes and centroids
         bb2 = stats[valid_indices, :4].astype(np.float32)
         cc2 = centroids[valid_indices].astype(np.float32)
 
         return cc2, bb2, C_maxi, seuil
 
-    # ------------------------------------------------------------------ #
-    # 4. polar → cartesian inverse transform + crop correction
-    # ------------------------------------------------------------------ #
+    # --- 4. Polar to Cartesian transformation ---
 
     def _polar_to_cartesian(self, cc2_polar, apex_col, apex_row, dx,
                              r_max, theta_min, theta_max,
@@ -148,8 +137,8 @@ class CableDetector:
             r_m     = r_axis[int(np.clip(row_p, 0, nr - 1))]
             theta_d = theta_axis[int(np.clip(col_p, 0, ntheta - 1))]
 
-            dc = (r_m / dx) * np.cos(np.radians(theta_d))  # cos
-            dr = (r_m / dx) * np.sin(np.radians(theta_d))  # sin
+            dc = (r_m / dx) * np.cos(np.radians(theta_d))
+            dr = (r_m / dx) * np.sin(np.radians(theta_d))
 
             col_cart = apex_col + dc
             row_cart = apex_row + dr 
