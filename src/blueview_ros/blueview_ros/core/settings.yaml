@@ -146,11 +146,7 @@ tracking:
   seuil_y_detec: 0.5             # 최초 탐지 허용 오차 (m)
   seuil_y_fin_detec: 3         # 탐지 종료 근접 거리 (m)
   delta_range_y_max_detec: 3   # 탐지 시작 지점 오프셋
-  turning:
-    enable: 0                    # 커브/유턴 감지 켜기/끄기
-    change_tolerance: 30.0       # 회전 시작 감지 임계값 (deg)
-    initial_stable_threshold: 0.8 # 초기 직선 구간 탐색을 위한 절대 임계값 (deg/ping)
-    stabilize_pings: 3           # 안정화 유지에 필요한 연속 핑 수
+
 
   # --- Interval Tracker Error Thresholds & FOV Limits ---
   POS_ERR: 0.0339
