@@ -848,7 +848,7 @@ class BlueviewDummySonar(BlueviewCore):
         return self.bvt.BVTSonar_GetHeadCount(self.sonar)
 
     def open(self, type, url):
-        """ 수동 연결을 위한 open 메서드 추가 """
+        """ Open method for manual connection """
         ret = self.bvt.BVTSonar_Open(self.sonar, type, url)
         if ret != 0:
             raise BlueviewException(self.bvt, ret)

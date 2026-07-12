@@ -32,9 +32,7 @@ class PipelineProfiler:
         self._records: list = []   # list of dict per ping
         self._current: dict = {}
 
-    # ------------------------------------------------------------------ #
-    # measure
-    # ------------------------------------------------------------------ #
+    # --- Measurement stages ---
 
     def start(self, stage: str):
         self._t0[stage] = time.perf_counter()
@@ -47,15 +45,13 @@ class PipelineProfiler:
         return elapsed
 
     def commit(self, iping: int):
-        """한 핑의 측정값을 records에 저장"""
+        """Commit current ping measurements to records"""
         row = {'iping': iping}
         row.update(self._current)
         self._records.append(row)
         self._current = {}
 
-    # ------------------------------------------------------------------ #
-    # terminal report
-    # ------------------------------------------------------------------ #
+    # --- Terminal report generator ---
 
     def report(self):
         if not self._records:
@@ -77,7 +73,7 @@ class PipelineProfiler:
             arr = np.array(vals)
             print(f"  {stage:<14} {arr.mean():>9.1f} {arr.min():>9.1f} {arr.max():>9.1f} {arr.std():>8.1f}")
 
-        # Hz 추정
+        # Hz estimation
         total_vals = [r['total'] for r in self._records if 'total' in r]
         if total_vals:
             import numpy as np
@@ -88,9 +84,7 @@ class PipelineProfiler:
         import sys
         sys.stdout.flush()
 
-    # ------------------------------------------------------------------ #
-    # CSV 
-    # ------------------------------------------------------------------ #
+    # --- Save to CSV ---
 
     def save_csv(self, path: str = '/tmp/pipeline_profile.csv'):
         if not self._records:
@@ -103,9 +97,7 @@ class PipelineProfiler:
             writer.writerows(self._records)
         print(f"[Profiler] Saved → {path}")
 
-    # ------------------------------------------------------------------ #
-    # numpy array 
-    # ------------------------------------------------------------------ #
+    # --- Convert records to numpy arrays ---
 
     def get_arrays(self):
         import numpy as np
