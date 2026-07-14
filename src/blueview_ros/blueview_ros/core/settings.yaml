@@ -30,7 +30,7 @@ raw :
   iping_deb_ProV: 0
          # 시작 핑 인덱스 (동기화 후 0-indexed)
   iping_fin_ProV: 'end'        # 끝 핑 (-1 또는 'end': 마지막까지)
-  pas: 1                     # 핑 스텝
+  pas: 2                     # 핑 스텝
   lib_path: '../sdk/libbvtsdk.so.3.5.0' # 'C:\\Users\\HYEJOO KWON\\.vscode\\Ensta\\pysonars-master\\blueview\\libbvtsdk.so.3.5.0'   # BlueView SDK 동적 라이브러리 경로
   head_index:  
                 # BlueView 헤드 인덱스 (비워두면 자동)
@@ -159,7 +159,7 @@ tracking:
 
 # 8. [visualization/viz_manager.py] - 화면 출력 및 UI
 visualization:
-  enable_viewer: 1          # 1: 뷰어 활성화, 0: 뷰어 비활성화 (발열/연산 대폭 감소)
+  enable_viewer: 0          # 1: 뷰어 활성화, 0: 뷰어 비활성화 (발열/연산 대폭 감소)
   wait_ms: 5                   # cv2.waitKey 대기 시간 (ms, 높을수록 천천히 재생하여 발열 감소)
   update_interval: 1           # 뷰어 업데이트 주기 (N 핑마다 업데이트하여 발열 감소)
   caxis_lim: [0, 3000]         # 밝기 대비 범위
