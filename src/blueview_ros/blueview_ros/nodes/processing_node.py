@@ -41,8 +41,8 @@ class ProcessingNode(Node):
         self.worker_thread.start()
         
         # ----- 2. Subscribe to sonar and GNSS -----
-        self.sonar_sub = self.create_subscription(SonarInfo, 'sonar/info', self.sonar_callback, 500)
-        self.gnss_sub  = self.create_subscription(GnssInfo, 'gnss/info', self.gnss_callback, 500)
+        self.sonar_sub = self.create_subscription(SonarInfo, 'sonar/info', self.sonar_callback, 10000)
+        self.gnss_sub  = self.create_subscription(GnssInfo, 'gnss/info', self.gnss_callback, 10000)
         
         # ----- 3. Publish processing results -----
         self.result_pub    = self.create_publisher(SonarResult, 'sonar/result', 10)
@@ -61,7 +61,11 @@ class ProcessingNode(Node):
             diff_sec = (now - self.last_recv_time).nanoseconds * 1e-9
             if diff_sec > 5.0:
                 if not self.idle_logged:
-                    self.get_logger().info("[Processing Node] No new data received for 5 seconds. You can safely press Ctrl+C to save KML results.")
+                    if self.processor.iping > 10:
+                        self.get_logger().info("\n==================================================")
+                        self.get_logger().info(f"✅ Processing Complete! All {self.processor.iping} pings processed successfully.")
+                        self.get_logger().info("You can safely press Ctrl+C to save KML and plots.")
+                        self.get_logger().info("==================================================\n")
                     self.idle_logged = True
             else:
                 self.idle_logged = False
