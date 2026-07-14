@@ -53,6 +53,7 @@ class ProcessingNode(Node):
         self.last_recv_time = self.get_clock().now()
         self.idle_logged = False
         self.idle_timer = self.create_timer(2.0, self.check_idle)
+        self.first_process_started = False
 
     def check_idle(self):
         if self.job_queue.empty():
@@ -212,6 +213,13 @@ class ProcessingNode(Node):
                     've_ROV':  ve,
                     'vd_ROV':  vd
                 }
+
+                # Print startup message on the first processed frame
+                if not self.first_process_started:
+                    #self.get_logger().info("\n==================================================")
+                    self.get_logger().info("\nGNSS Connected & Processing Started successfully!\n")
+                    #self.get_logger().info("==================================================\n")
+                    self.first_process_started = True
 
                 # Run processing pipeline
                 res = self.processor.process_ping(info, frame, nav_data)

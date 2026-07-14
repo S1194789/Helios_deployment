@@ -818,28 +818,32 @@ def plot_tracker_results(
 
 
     if group_by_set:
-        # Find top tracks
-        set_representatives = []
-        seen_sets = set()
-        for t in top_tracks:
-            key = get_ancestor_key(t[1])
-            if key not in seen_sets:
-                seen_sets.add(key)
-                set_representatives.append((t, key, unique_sets.index(key)+1))
-                if len(set_representatives) >= 3:
-                    break
-        
-        # Plot each of the 3 representatives with their corresponding set color
-        for rep_track, key, set_num in set_representatives:
-            rep_box, label, consec, _, passes = rep_track
-            color = set_to_color[key]
+        # Find all tracks belonging to the #1 Rank Set (the set of top_tracks[0])
+        if len(top_tracks) > 0:
+            best_track = top_tracks[0]
+            best_set_key = get_ancestor_key(best_track[1])
+            set_num = unique_sets.index(best_set_key) + 1
+            color = set_to_color[best_set_key]
             
-            y_lo, y_hi, y_mid = get_line_corridor(rep_box, x_range)
+            # Filter tracks belonging to the best set
+            best_set_tracks = [t for t in top_tracks if get_ancestor_key(t[1]) == best_set_key]
             
-            ax2.plot(x_range, y_mid, color=color, linestyle='-', lw=2.5, zorder=3,
-                     label=f'Set #{set_num} Best Track (Passes: {passes}, Consec: {consec})')
-            ax2.fill_between(x_range, y_lo, y_hi, color=color, alpha=0.12,
-                             label=f'Set #{set_num} Uncertainty Corridor')
+            # Plot the best track with high visibility
+            y_lo_best, y_hi_best, y_mid_best = get_line_corridor(best_track[0], x_range)
+            ax2.plot(x_range, y_mid_best, color=color, linestyle='-', lw=3.0, zorder=4,
+                     label=f'Set #{set_num} Best Track (Passes: {best_track[4]}, Consec: {best_track[2]})')
+            ax2.fill_between(x_range, y_lo_best, y_hi_best, color=color, alpha=0.15,
+                             label=f'Set #{set_num} Best Uncertainty')
+
+            # Plot other member tracks of the same set with lighter lines
+            other_plotted = False
+            for t in best_set_tracks[1:]:
+                w_box, label, consec, _, passes = t
+                y_lo, y_hi, y_mid = get_line_corridor(w_box, x_range)
+                lbl = f'Set #{set_num} Other Tracks (Total: {len(best_set_tracks)-1})' if not other_plotted else ""
+                ax2.plot(x_range, y_mid, color=color, linestyle='--', lw=1.2, alpha=0.6, zorder=3, label=lbl)
+                ax2.fill_between(x_range, y_lo, y_hi, color=color, alpha=0.03)
+                other_plotted = True
     else:
         other_plotted2 = False
         for _, (w_box, label, consec, state, pass_count) in enumerate(top_tracks[1:10]):
