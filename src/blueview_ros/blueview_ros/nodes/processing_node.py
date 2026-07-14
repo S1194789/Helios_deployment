@@ -54,6 +54,7 @@ class ProcessingNode(Node):
         self.idle_logged = False
         self.idle_timer = self.create_timer(2.0, self.check_idle)
         self.first_process_started = False
+        self.last_gnss_recv_time = self.get_clock().now()
 
     def check_idle(self):
         if self.job_queue.empty():
@@ -97,6 +98,7 @@ class ProcessingNode(Node):
         return []
 
     def gnss_callback(self, msg: GnssInfo):
+        self.last_gnss_recv_time = self.get_clock().now()
         t_sec = msg.header.stamp.sec + msg.header.stamp.nanosec * 1e-9
         data = {
             'time': t_sec,
@@ -133,13 +135,18 @@ class ProcessingNode(Node):
                 # Wait for GNSS history to catch up to t_sonar (up to 1.0 second timeout)
                 import time
                 wait_start = time.perf_counter()
-                while rclpy.ok():
-                    with self.history_lock:
-                        if len(self.gnss_history) > 0 and self.gnss_history[-1]['time'] >= t_sonar:
+                
+                # Only wait if GNSS was active within the last 2.0 seconds
+                now_clock = self.get_clock().now()
+                gnss_age = (now_clock - self.last_gnss_recv_time).nanoseconds * 1e-9
+                if gnss_age < 2.0:
+                    while rclpy.ok():
+                        with self.history_lock:
+                            if len(self.gnss_history) > 0 and self.gnss_history[-1]['time'] >= t_sonar:
+                                break
+                        if time.perf_counter() - wait_start > 1.0:
                             break
-                    if time.perf_counter() - wait_start > 1.0:
-                        break
-                    time.sleep(0.01)
+                        time.sleep(0.01)
 
                 # Find matching GNSS records
                 gnss1, gnss2 = None, None
