@@ -4,7 +4,7 @@ raw :
 #2250 10m 450 500 , 1070-1110, 1700,1795
   bin_fic : 'ellipse_27_Mar_2026_11-25-22.bin' 
   txt_fic : 'time_27_Mar_2026_11-25-22.txt'
-  son_fic : 'Mar_27_2026_112524_2.son'
+  son_fic : 'Mar_27_2026_112524_merged.son' #'Mar_27_2026_112524_2.son'
 
   # 2250 perpendicular 10m range lateral 4m 650-830
   #bin_fic : 'ellipse_24_Mar_2026_16-34-56.bin'
@@ -27,9 +27,9 @@ raw :
   #txt_fic : 'time_19_Jan_2026_15-54-30.txt' #'time_24_Mar_2026_16-34-56.txt' #
   #son_fic : 'Jan_19_2026_155501_1.son'
 
-  iping_deb_ProV: 1080
+  iping_deb_ProV: 0
          # 시작 핑 인덱스 (동기화 후 0-indexed)
-  iping_fin_ProV: 1110        # 끝 핑 (-1 또는 'end': 마지막까지)
+  iping_fin_ProV: 'end'        # 끝 핑 (-1 또는 'end': 마지막까지)
   pas: 1                     # 핑 스텝
   lib_path: '../sdk/libbvtsdk.so.3.5.0' # 'C:\\Users\\HYEJOO KWON\\.vscode\\Ensta\\pysonars-master\\blueview\\libbvtsdk.so.3.5.0'   # BlueView SDK 동적 라이브러리 경로
   head_index:  
@@ -48,9 +48,8 @@ source:
   #fic_HDF5: "Mar_24_2026_130321_0_blw.h5"
   #450-500 1070-1110, 1700-1795
   fic_HDF5: "Mar_27_2026_112524_2_0_blw.h5"
-  #fic_HDF5: "Mar_27_2026_114435_2_1_blw.h5
-  iping_deb_ProV: 450          # start ping
-  iping_fin_ProV: 550         # end ping (-1 or "end": 마지막까지)
+  iping_deb_ProV: 0          # start ping
+  iping_fin_ProV: -1         # end ping (-1 or "end": 마지막까지)
   pas: 1                       # ping step
   datasets:               # HDF5 dataset names
     waterfall: "waterfall"
@@ -103,10 +102,7 @@ polar:
 # 4. [processing/normalization.py] - 이미지 밝기 보정
 normalization:
   flag_norm_globale: 1
-  loc_norm_globale: "data" # "C:\\Users\\HYEJOO KWON\\.vscode\\Ensta\\data"
-  #fic_norm_globale: "Mar_24_2026_123613_2_0_blw_polaire_ping1a1782.mat"
-  #fic_norm_globale: "Mar_24_2026_130321_2_0_blw_polaire_ping1a1726.mat"
-  #fic_norm_globale: "Jan_19_2026_154255_1_0_blw_polaire_ping1a1255.mat"
+  loc_norm_globale: "data"
   fic_norm_globale: "Mar_27_2026_112524_2_0_blw_polaire_ping1a1795.mat"
   #fic_norm_globale: "Mar_27_2026_114435_2_1_blw_polaire_ping1a1712.mat"
   # fic_norm_globale: "Jan_19_2026_155501_1_0_blw_polaire_ping1a1793.mat"
@@ -118,15 +114,15 @@ mosaic:
   flag_FLS_mos: 1           # 1: 생성, 0: 로드
   flag_polar: 0
   blend_mode: 'average'          # 'max': 고선명(MIP), 'average': 노이즈 제거
-  Nping_mos: 10             # 모자이크 윈도우 크기
-  dist_min_sonar: 4            # 지도상 근거리 노이즈 제거 (m)
+  Nping_mos: 10            # 모자이크 윈도우 크기
+  dist_min_sonar: 3            # 지도상 근거리 노이즈 제거 (m)
   dist_max_sonar: -1           # -1: 전체 사거리 사용
   flag_rotate_cable: 0        # 케이블 방향 회전 여부
   cap_cable: "auto"            # 회전 각도 (숫자 또는 "auto")
   icrop_mos: 1                 # 외곽 자르기 여부
   opt_reduit_img_detec: 1      # 탐지 영역 제한 여부 (MATLAB: opt_reduit_img_detec)
   dist_min_detec: 5            # 탐지 제외 근거리 (m)  (MATLAB: dist_min_detec)
-  dist_max_detec: 9.5          # 탐지 한계 원거리 (m)  (MATLAB: dist_max_detec)
+  dist_max_detec: 10          # 탐지 한계 원거리 (m)  (MATLAB: dist_max_detec)
   loc_save: "./save_temp/pour_mos"
   pas : 1
 
@@ -158,11 +154,18 @@ tracking:
   theta_fov_min_deg: 35.0        # float (degrees)
   theta_fov_max_deg: 145.0       # float (degrees)
 
+#RTK Group Mean     - Position: 0.0339 m, Heading: 0.3795 deg
+#Non-RTK Group Mean - Position: 0.4993 m, Heading: 0.4125 deg
+
 # 8. [visualization/viz_manager.py] - 화면 출력 및 UI
 visualization:
+  enable_viewer: 1          # 1: 뷰어 활성화, 0: 뷰어 비활성화 (발열/연산 대폭 감소)
+  wait_ms: 5                   # cv2.waitKey 대기 시간 (ms, 높을수록 천천히 재생하여 발열 감소)
+  update_interval: 1           # 뷰어 업데이트 주기 (N 핑마다 업데이트하여 발열 감소)
   caxis_lim: [0, 3000]         # 밝기 대비 범위
   flag_affich_detec_init: 1    # 초기 결과 표시
   flag_affich_detec_fin: 1     # 최종 결과 표시
   PosFig: [1, 49, 1536, 740.8] # 창 위치/크기 
   colormap: "sand"           
   sand_mat_path: 'data/sand3.mat' #"C:\\Users\\HYEJOO KWON\\.vscode\\Ensta\\data\\sand3.mat"
+  flag_plot_gt_coords: 1       # 1: cable_coords.npy의 실제 GT 좌표를 'x' 점으로 플로팅, 0: 기존 2개 점 연결 보간 방식

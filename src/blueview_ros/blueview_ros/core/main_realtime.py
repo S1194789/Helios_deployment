@@ -468,10 +468,12 @@ class RealtimePipeline:
     def save_kml(self, path: str):
         if self.flag_interval == 1:
             final_world_tracks, candidate_world = self.interval_tracker.get_final_results()
+            combined_all = final_world_tracks + candidate_world
+            combined_all.sort(key=lambda x: (x[4], x[2]), reverse=True)
             x_utm_detec = []
             y_utm_detec = []
-            if final_world_tracks:
-                best_track = final_world_tracks[0]
+            if combined_all:
+                best_track = combined_all[0]
                 w_box = best_track[0]
                 theta_w = float(w_box[0].mid())
                 rho_w = float(w_box[1].mid())

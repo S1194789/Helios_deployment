@@ -6,8 +6,27 @@ import numpy as np
 class SonarViewer:
     def __init__(self, cfg=None, **kwargs):
         self._cfg = cfg
+        if self._cfg is None:
+            try:
+                from config import cfg_data
+                self._cfg = cfg_data
+            except Exception:
+                pass
+
         self.vmin = 0
         self.vmax = 3000
+        self.enable_viewer = 1
+        self.wait_ms = 1
+        self.update_interval = 1
+
+        if self._cfg and hasattr(self._cfg, 'visualization'):
+            vcfg = self._cfg.visualization
+            self.enable_viewer = int(vcfg.get('enable_viewer', 1))
+            self.wait_ms = int(vcfg.get('wait_ms', 1))
+            self.update_interval = int(vcfg.get('update_interval', 1))
+            caxis = vcfg.get('caxis_lim', [0, 3000])
+            self.vmin = caxis[0]
+            self.vmax = caxis[1]
         
         # Create LUT colormap
         from config import config_path
@@ -44,23 +63,53 @@ class SonarViewer:
         if img is None or img.size == 0:
             return np.zeros((100, 100, 3), dtype=np.uint8)
 
-        if img.dtype == np.uint8:
-            norm = img
-        else:
-            # Normalize image
-            norm = np.clip((img - self.vmin) / (self.vmax - self.vmin) * 255, 0, 255).astype(np.uint8)
+        # Make sure our custom LUT is C-contiguous to prevent OpenCV segfaults
+        if self.lut is not None and not self.lut.flags['C_CONTIGUOUS']:
+            self.lut = np.ascontiguousarray(self.lut)
+
+        try:
+            if img.dtype == np.uint8:
+                norm = img
+            else:
+                # Safe normalization
+                diff = float(self.vmax - self.vmin)
+                if diff <= 0.0:
+                    diff = 1.0
+                sub = img - float(self.vmin)
+                div = sub / diff
+                mul = div * 255.0
+                norm = np.clip(mul, 0, 255).astype(np.uint8)
+        except Exception as ex:
+            return np.zeros((img.shape[0], img.shape[1], 3), dtype=np.uint8)
 
         # Apply colormap
-        color = cv2.applyColorMap(norm, self.lut)
-        return color
+        try:
+            if not norm.flags['C_CONTIGUOUS']:
+                norm = np.ascontiguousarray(norm)
+            color = cv2.applyColorMap(norm, self.lut)
+            return color
+        except Exception as ex:
+            print(f"[ERROR] applyColorMap failed: {ex}")
+            return np.zeros((img.shape[0], img.shape[1], 3), dtype=np.uint8)
 
     def update(self, r):
+        if getattr(self, 'enable_viewer', 1) == 0:
+            return
+
+        self._update_counter = getattr(self, '_update_counter', 0) + 1
+        if self._update_counter % getattr(self, 'update_interval', 1) != 0:
+            return
+
         img_son = r.get('img_son_display')
         img_det = r.get('img_det_display')
 
         if img_son is None or img_det is None:
             print(f"[WARNING] update() aborted: img_son={img_son is not None}, img_det={img_det is not None}")
             return
+
+        # if r.get('iping', 0) % 200 == 0:
+        #     print(f"[DEBUG] img_son: type={type(img_son)}, shape={getattr(img_son, 'shape', None)}, dtype={getattr(img_son, 'dtype', None)}")
+        #     print(f"[DEBUG] img_det: type={type(img_det)}, shape={getattr(img_det, 'shape', None)}, dtype={getattr(img_det, 'dtype', None)}")
 
         flag_OK = r.get('flag_OK', -1)
         if flag_OK == -1:
@@ -104,26 +153,40 @@ class SonarViewer:
                     print("[SonarViewer] Window initialized")
 
                 cv2.imshow("Helios live Viewer", display_img)
-                cv2.waitKey(1)
+                cv2.waitKey(getattr(self, 'wait_ms', 1))
             except Exception as e:
                 print(f"[ERROR] cv2.imshow failed: {e}")
             return
             
-        # Panel width
-        target_w = 700
+        # Scale panels to fit within a max 700x700 bounding box
+        target_size = 700
         h_orig, w_orig = img_son.shape[:2]
-        scale_factor = target_w / w_orig
-        target_h = int(h_orig * scale_factor)
-        
-        if w_orig != target_w:
-            img_son_resized = cv2.resize(img_son, (target_w, target_h))
-            img_det_resized = cv2.resize(img_det, (target_w, target_h))
+        if h_orig > w_orig:
+            scale_factor = target_size / h_orig
+            target_h = target_size
+            target_w = int(w_orig * scale_factor)
         else:
-            img_son_resized = img_son
-            img_det_resized = img_det
+            scale_factor = target_size / w_orig
+            target_h = int(h_orig * scale_factor)
+            target_w = target_size
+        
+        # Apply colormap first to original float32 images (avoids cv2.resize on float32 arrays which can cause heap corruption)
+        vis_son_orig = self._apply_cmap(img_son)
+        vis_det_orig = self._apply_cmap(img_det)
+
+        if w_orig != target_w or h_orig != target_h:
+            from PIL import Image
+            try:
+                resample_mode = Image.Resampling.BILINEAR
+            except AttributeError:
+                resample_mode = Image.BILINEAR
             
-        vis_son = self._apply_cmap(img_son_resized)
-        vis_det = self._apply_cmap(img_det_resized)
+            # PIL expects RGB, but BGR to BGR is preserved through PIL since we just treat bytes the same
+            vis_son = np.array(Image.fromarray(vis_son_orig).resize((target_w, target_h), resample_mode))
+            vis_det = np.array(Image.fromarray(vis_det_orig).resize((target_w, target_h), resample_mode))
+        else:
+            vis_son = vis_son_orig
+            vis_det = vis_det_orig
         
         cc2     = r.get('cc2')
         bb2     = r.get('bb2')
@@ -206,7 +269,7 @@ class SonarViewer:
                 print("[SonarViewer] Window initialized")
 
             cv2.imshow("Helios live Viewer", display_img)
-            cv2.waitKey(1)
+            cv2.waitKey(getattr(self, 'wait_ms', 1))
         except Exception as e:
             print(f"[ERROR] cv2.imshow failed: {e}")
             import traceback
@@ -552,22 +615,36 @@ def plot_tracker_results(
         )
         ax1.add_patch(rect_prior)
 
+    # Filter top_tracks to only include the top two highest pass counts
+    distinct_passes = sorted(list(set(t[4] for t in top_tracks)), reverse=True)
+    if len(distinct_passes) >= 2:
+        top_two_passes = distinct_passes[:2]
+    else:
+        top_two_passes = distinct_passes
+        
+    top_tracks = [t for t in top_tracks if t[4] in top_two_passes]
+    
+    # We still need best_track references
+    best_track = top_tracks[0]
+    best_box, best_label, best_consec, _, best_passes = best_track
+
     if group_by_set:
-        # Unique sets
+        # Unique sets in the filtered top_tracks
         unique_sets = []
         for t in top_tracks:
             key = get_ancestor_key(t[1])
             if key not in unique_sets:
                 unique_sets.append(key)
         
-        # Color map
-        set_colors = ['red', 'darkorange', 'limegreen', 'dodgerblue', 'blueviolet', 'deeppink', 'gold', 'teal', 'darkgreen', 'navy']
+        # Color map (excluding red to keep red unique for Rank 1)
+        set_colors = ['dodgerblue', 'darkorange', 'limegreen', 'blueviolet', 'deeppink', 'gold', 'teal', 'darkgreen', 'navy']
         set_to_color = {}
         for idx, key in enumerate(unique_sets):
             set_to_color[key] = set_colors[idx % len(set_colors)]
             
         plotted_sets = set()
-        for rank_idx, (w_box, label, consec, state, pass_count) in enumerate(top_tracks, start=1):
+        for rank_idx, t in enumerate(top_tracks, start=1):
+            w_box, label, consec, state, pass_count = t
             th_lo = np.rad2deg(w_box[0].lb()) + delta_cap_deg
             th_hi = np.rad2deg(w_box[0].ub()) + delta_cap_deg
             rh_lo = w_box[1].lb()
@@ -576,66 +653,67 @@ def plot_tracker_results(
             key = get_ancestor_key(label)
             color = set_to_color[key]
             
-            # Use larger markers
+            is_rank_1 = (t == best_track)
             is_top_of_set = key not in plotted_sets
-            if is_top_of_set:
-                marker = '*' if rank_idx == 1 else 's'
-                ms = 120 if rank_idx == 1 else 60
-                lw = 2.5 if rank_idx == 1 else 1.8
-                lbl = f'Set #{unique_sets.index(key)+1} ({key})'
+            
+            if is_rank_1:
+                marker = '*'
+                ms = 120
+                lw = 2.5
+                color_to_use = 'red'
+                lbl = f'Rank 1 Best Track (Set #1, Passes: {pass_count})'
+                plotted_sets.add(key)
+            elif is_top_of_set:
+                marker = 'o' # Circles instead of squares!
+                ms = 60
+                lw = 1.8
+                color_to_use = color
+                lbl = f'Set #{unique_sets.index(key)+1} Representative (Passes: {pass_count})'
                 plotted_sets.add(key)
             else:
                 marker = 'o'
                 ms = 25
                 lw = 1.0
+                color_to_use = color
                 lbl = ""
                 
             ax1.add_patch(plt.Rectangle((th_lo, rh_lo), th_hi - th_lo, rh_hi - rh_lo,
-                          facecolor='none', edgecolor=color, linewidth=lw, alpha=0.5))
+                          facecolor='none', edgecolor=color_to_use, linewidth=lw, alpha=0.5))
             ax1.scatter((th_lo + th_hi) / 2.0, (rh_lo + rh_hi) / 2.0,
-                        color=color, marker=marker, s=ms, alpha=0.6, zorder=3 if is_top_of_set else 2, label=lbl)
+                        color=color_to_use, marker=marker, s=ms, alpha=0.6, zorder=5 if is_rank_1 else (3 if is_top_of_set else 2), label=lbl)
     else:
-        plotted_groups = {}
-        for rank_idx, (w_box, label, consec, state, pass_count) in enumerate(top_tracks[1:], start=2):
+        # Same pass, same color mapping
+        pass_colors = ['limegreen', 'darkorange']
+        pass_to_color = {}
+        for idx, p_val in enumerate(top_two_passes):
+            pass_to_color[p_val] = pass_colors[idx % len(pass_colors)]
+            
+        plotted_passes = set()
+        for rank_idx, t in enumerate(top_tracks, start=1):
+            w_box, label, consec, state, pass_count = t
             th_lo = np.rad2deg(w_box[0].lb()) + delta_cap_deg
             th_hi = np.rad2deg(w_box[0].ub()) + delta_cap_deg
             rh_lo = w_box[1].lb()
             rh_hi = w_box[1].ub()
             
-            # Color coding
-            if rank_idx <= 20:
-                group_key = '2-20'
-                color = 'darkorange'; lw = 1.3; ms = 25
-            elif rank_idx <= 40:
-                group_key = '21-40'
-                color = 'limegreen'; lw = 1.1; ms = 20
-            elif rank_idx <= 60:
-                group_key = '41-60'
-                color = 'dodgerblue'; lw = 0.9; ms = 15
-            elif rank_idx <= 80:
-                group_key = '61-80'
-                color = 'blueviolet'; lw = 0.8; ms = 12
-            else:
-                group_key = f'81-{top_n}'
-                color = 'gold'; lw = 0.7; ms = 10
-                
-            lbl = f'Rank {group_key} Tracks' if group_key not in plotted_groups else ""
-            plotted_groups[group_key] = True
+            is_rank_1 = (t == best_track)
+            color = 'red' if is_rank_1 else pass_to_color[pass_count]
+            marker = '*' if is_rank_1 else 'o'
+            ms = 120 if is_rank_1 else 25
+            lw = 2.5 if is_rank_1 else 1.0
             
+            if is_rank_1:
+                lbl = f'Rank 1 Best Track (Passes: {pass_count}, Consec: {consec})'
+            elif pass_count not in plotted_passes:
+                lbl = f'Pass Count {pass_count} Tracks'
+                plotted_passes.add(pass_count)
+            else:
+                lbl = ""
+                
             ax1.add_patch(plt.Rectangle((th_lo, rh_lo), th_hi - th_lo, rh_hi - rh_lo,
                           facecolor='none', edgecolor=color, linewidth=lw, alpha=0.5))
             ax1.scatter((th_lo + th_hi) / 2.0, (rh_lo + rh_hi) / 2.0,
-                        color=color, marker='o', s=ms, alpha=0.5, zorder=3, label=lbl)
-
-        b_th_lo = np.rad2deg(best_box[0].lb()) + delta_cap_deg
-        b_th_hi = np.rad2deg(best_box[0].ub()) + delta_cap_deg
-        b_rh_lo = best_box[1].lb()
-        b_rh_hi = best_box[1].ub()
-        ax1.add_patch(plt.Rectangle((b_th_lo, b_rh_lo), b_th_hi - b_th_lo, b_rh_hi - b_rh_lo,
-                      facecolor='none', edgecolor='red', linewidth=2.5, zorder=4,
-                      label=f'Rank 1 Best Track (Passes: {best_passes}, Consec: {best_consec})'))
-        ax1.scatter((b_th_lo + b_th_hi) / 2.0, (b_rh_lo + b_rh_hi) / 2.0,
-                    color='red', marker='*', s=120, zorder=5, label='Rank 1 Center Point')
+                        color=color, marker=marker, s=ms, alpha=0.5 if not is_rank_1 else 0.8, zorder=5 if is_rank_1 else 3, label=lbl)
 
     all_thetas = [np.rad2deg(w_box[0].mid()) + delta_cap_deg for w_box, *_ in top_tracks]
     all_rhos   = [w_box[1].mid() for w_box, *_ in top_tracks]
@@ -649,7 +727,7 @@ def plot_tracker_results(
     ax1.set_ylabel('rho (m)', fontsize=11)
     ax1.set_title('Hough Space', fontsize=13, weight='bold')
     ax1.grid(True, linestyle=':', alpha=0.6)
-    ax1.legend(loc='upper right', fontsize=10)
+    ax1.legend(loc='upper left', fontsize=10)
 
     if group_by_set:
         hough_path = (out_dir / f"{time_prefix}_interval_cable_hough_set.png").resolve()
@@ -704,17 +782,28 @@ def plot_tracker_results(
     # Define X range
     x_range = np.linspace(np.min(x_FLS_rot_sliced), np.max(x_FLS_rot_sliced), 200)
 
-    # Plot prior corridor
-    if x_cable_local is not None and y_cable_local is not None:
-        y_mid_prior = (rho_cw - x_range * np.cos(theta_cw)) / np.sin(theta_cw)
-        y_lo_prior  = ((rho_cw - 2.0) - x_range * np.cos(theta_cw)) / np.sin(theta_cw)
-        y_hi_prior  = ((rho_cw + 2.0) - x_range * np.cos(theta_cw)) / np.sin(theta_cw)
+    # Plot prior corridor / ground truth coords
+    flag_plot_gt_coords = int(getattr(cfg.visualization, 'flag_plot_gt_coords', 0))
+    if flag_plot_gt_coords == 1 and has_gt:
+        # Plot actual ground truth points as 'x' markers
+        ax2.plot(x_gt_orig_rot, y_gt_orig_rot, color='red', marker='x', linestyle='None', label='GT Cable (Points)', alpha=0.8)
+        # Boundaries of the prior corridor
+        if x_cable_local is not None and y_cable_local is not None:
+            y_lo_prior  = ((rho_cw - 2.0) - x_range * np.cos(theta_cw)) / np.sin(theta_cw)
+            y_hi_prior  = ((rho_cw + 2.0) - x_range * np.cos(theta_cw)) / np.sin(theta_cw)
+            ax2.plot(x_range, y_lo_prior, color='red', linestyle='--', label='Prior Corridor (±2m)', alpha=0.6, linewidth=1.0)
+            ax2.plot(x_range, y_hi_prior, color='red', linestyle='--', alpha=0.6, linewidth=1.0)
+    else:
+        if x_cable_local is not None and y_cable_local is not None:
+            y_mid_prior = (rho_cw - x_range * np.cos(theta_cw)) / np.sin(theta_cw)
+            y_lo_prior  = ((rho_cw - 2.0) - x_range * np.cos(theta_cw)) / np.sin(theta_cw)
+            y_hi_prior  = ((rho_cw + 2.0) - x_range * np.cos(theta_cw)) / np.sin(theta_cw)
 
-        # Center line
-        ax2.plot(x_range, y_mid_prior, color='red', marker='x', linestyle=':', markevery=10, label='Prior Cable (Center)', alpha=0.8, linewidth=1.0)
-        # Boundaries
-        ax2.plot(x_range, y_lo_prior, color='red', linestyle='--', label='Prior Corridor (±2m)', alpha=0.6, linewidth=1.0)
-        ax2.plot(x_range, y_hi_prior, color='red', linestyle='--', alpha=0.6, linewidth=1.0)
+            # Center line
+            ax2.plot(x_range, y_mid_prior, color='red', marker='x', linestyle=':', markevery=10, label='Prior Cable (Center)', alpha=0.8, linewidth=1.0)
+            # Boundaries
+            ax2.plot(x_range, y_lo_prior, color='red', linestyle='--', label='Prior Corridor (±2m)', alpha=0.6, linewidth=1.0)
+            ax2.plot(x_range, y_hi_prior, color='red', linestyle='--', alpha=0.6, linewidth=1.0)
 
     # Project top tracks
     def get_line_corridor(w_box, x_range):

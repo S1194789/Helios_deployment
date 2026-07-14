@@ -415,7 +415,7 @@ def run_continuous_tracker(
                         new_tracks.extend(children)
                     else:
                         if pc + 1 >= 3:
-                            candidate_new.append((pred, label, consec, 'active', None, pc + 1))
+                            candidate_new.append((pred, label, consec, 'frozen', (x_cur, y_cur, psi_cur), pc + 1))
                         else:
                             dropped_list.append(label)
                 else:
@@ -597,14 +597,19 @@ class IntervalTrackerOnline:
         x_local = x_cur - self.first_x_FLS
         y_local = y_cur - self.first_y_FLS
 
-        cable_prior_fls = world_box_to_fls(self.cable_prior, x_local, y_local, psi_cur)
-        if int(self.cfg.mosaic.flag_rotate_cable) == 1:
+        # Compute psi_tracking and psi_rot based on flag_rotate_cable
+        flag_rotate = int(self.cfg.mosaic.flag_rotate_cable)
+        if flag_rotate == 1:
             cap_cable = nav_proc._cap_cable(np.array(self.cfg.navigation.latlonCable))
-            psi_cur_unrot = psi_cur - np.deg2rad(-90.0 + cap_cable)
-            cable_prior_fls_unrot = world_box_to_fls(self.cable_prior, x_local, y_local, psi_cur_unrot)
-            det_on = not (cable_prior_fls_unrot & self.fov_box).is_empty()
+            alpha = np.deg2rad(-90.0 + cap_cable)
+            psi_tracking = psi_cur - alpha
+            psi_rot = psi_tracking - alpha
         else:
-            det_on = not (cable_prior_fls & self.fov_box).is_empty()
+            psi_tracking = psi_cur
+            psi_rot = psi_cur
+
+        cable_prior_fls = world_box_to_fls(self.cable_prior, x_local, y_local, psi_tracking)
+        det_on = not (cable_prior_fls & self.fov_box).is_empty()
 
         if det_on != self.det_active_prev:
             if det_on:
@@ -646,8 +651,8 @@ class IntervalTrackerOnline:
                 pts_en[:, 1] = -(pts[:, 1] - apex_row_mean) * info.dx
                 
                 pts_fls = np.empty_like(pts_en)
-                pts_fls[:, 0] = pts_en[:, 0] * np.cos(psi_cur) - pts_en[:, 1] * np.sin(psi_cur)
-                pts_fls[:, 1] = pts_en[:, 0] * np.sin(psi_cur) + pts_en[:, 1] * np.cos(psi_cur)
+                pts_fls[:, 0] = pts_en[:, 0] * np.cos(psi_rot) - pts_en[:, 1] * np.sin(psi_rot)
+                pts_fls[:, 1] = pts_en[:, 0] * np.sin(psi_rot) + pts_en[:, 1] * np.cos(psi_rot)
                 
                 vx, vy, x0, y0 = cv2.fitLine(pts_fls, cv2.DIST_L2, 0, 0.01, 0.01)
                 vx, vy = float(vx[0]), float(vy[0])
@@ -693,7 +698,7 @@ class IntervalTrackerOnline:
             if det_on and obs_clean:
                 for ob in obs_clean:
                     self.tracks.append((ob['box'], f"P{iping}_{ob['label']}", 1, 'active', None, 0))
-            self.x_prev, self.y_prev, self.psi_prev = x_local, y_local, psi_cur
+            self.x_prev, self.y_prev, self.psi_prev = x_local, y_local, psi_tracking
             
             tracked_pts = []
             if det_on:
@@ -705,8 +710,8 @@ class IntervalTrackerOnline:
 
         dE    = x_local - self.x_prev
         dN    = y_local - self.y_prev
-        d_psi = np.arctan2(np.sin(psi_cur - self.psi_prev),
-                           np.cos(psi_cur - self.psi_prev))
+        d_psi = np.arctan2(np.sin(psi_tracking - self.psi_prev),
+                           np.cos(psi_tracking - self.psi_prev))
         dx_local = dE * np.cos(self.psi_prev) - dN * np.sin(self.psi_prev)
         dy_local = dE * np.sin(self.psi_prev) + dN * np.cos(self.psi_prev)
 
@@ -727,8 +732,8 @@ class IntervalTrackerOnline:
                     xf, yf, psif = freeze_pose
                     dE_accum = x_local - xf
                     dN_accum = y_local - yf
-                    d_psi_accum = np.arctan2(np.sin(psi_cur - psif),
-                                             np.cos(psi_cur - psif))
+                    d_psi_accum = np.arctan2(np.sin(psi_tracking - psif),
+                                             np.cos(psi_tracking - psif))
                     dx_accum = dE_accum * np.cos(psif) - dN_accum * np.sin(psif)
                     dy_accum = dE_accum * np.sin(psif) + dN_accum * np.cos(psif)
                     pred = predict_fls_to_fls(box, dx_accum, dy_accum, d_psi_accum, self.pos_err, self.hdg_err)
@@ -752,7 +757,7 @@ class IntervalTrackerOnline:
                         new_tracks.extend(children)
                     else:
                         if pc + 1 >= 3:
-                            candidate_new.append((pred, label, consec, 'active', None, pc + 1))
+                            candidate_new.append((pred, label, consec, 'frozen', (x_local, y_local, psi_tracking), pc + 1))
                         else:
                             dropped_list.append(label)
                 else:
@@ -781,7 +786,7 @@ class IntervalTrackerOnline:
         self.tracks = list(dedup.values())
         self.candidate_tracks.extend(candidate_new)
 
-        self.x_prev, self.y_prev, self.psi_prev = x_local, y_local, psi_cur
+        self.x_prev, self.y_prev, self.psi_prev = x_local, y_local, psi_tracking
 
         tracked_pts = []
         if det_on:

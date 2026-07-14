@@ -35,7 +35,7 @@ class MosaicBuilder:
 
         for iping in range(iping_deb, iping_deb + (Nping_mos - 1) * pas, pas):
             img = self._preprocess_ping(
-                iping, dist_min_sonar_echant, dist_max_sonar_echant, info, crop=True
+                iping, dist_min_sonar_echant, dist_max_sonar_echant, info, crop=False
             )
             if img is None: continue
 
