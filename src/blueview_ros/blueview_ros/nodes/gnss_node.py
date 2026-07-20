@@ -23,9 +23,10 @@ class GnssNode(Node):
         # new message
         g_msg = GnssInfo()
         
-        # timestamp
+        # timestamp: Always use local PC clock to ensure perfect synchronization with sonar_node
         g_msg.header.stamp = self.get_clock().now().to_msg()
         g_msg.header.frame_id = "gnss_link"
+
         
         # copy raw data
         g_msg.latitude = msg.latitude

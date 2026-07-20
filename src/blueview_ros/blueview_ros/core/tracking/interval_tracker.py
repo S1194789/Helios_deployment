@@ -9,13 +9,14 @@ import matplotlib
 matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 
-
+# RTK Group Mean     - Position: 0.0339 m, Heading: 0.3795 deg
+# Non-RTK Group Mean - Position: 0.4993 m, Heading: 0.4125 deg
 # ─── Constant error thresholds ───
-POS_ERR   = 0.0339
-HDG_ERR   = np.deg2rad(0.3795)
+POS_ERR   = 0.4993
+HDG_ERR   = np.deg2rad(0.4125)
 RANGE_ERR = 0.006
 THETA_ERR = np.deg2rad(0.18)
-
+# 1.3cm = 0.013 (0.54 inch) 0.6cm  = 0.006(0.25 inch)
 # --- Coordinate Transformations ---
 
 def world_box_to_fls(box_world, x_usv, y_usv, psi_usv):
@@ -184,9 +185,10 @@ def run_continuous_tracker(
         theta_cw -= np.pi
         rho_cw = -rho_cw
 
+    cable_uncertainty = float(getattr(cfg.tracking, 'cable_uncertainty', 2.0))
     cable_prior = cd.IntervalVector(2)
     cable_prior[0] = cd.Interval(theta_cw - np.deg2rad(30.0), theta_cw + np.deg2rad(30.0))
-    cable_prior[1] = cd.Interval(rho_cw - 2.0, rho_cw + 2.0)
+    cable_prior[1] = cd.Interval(rho_cw - cable_uncertainty, rho_cw + cable_uncertainty)
 
     # --- Initialize observation buffers ---
     img_FLS_tout = None
@@ -583,9 +585,10 @@ class IntervalTrackerOnline:
             theta_cw -= np.pi
             rho_cw = -rho_cw
 
+        cable_uncertainty = float(getattr(self.cfg.tracking, 'cable_uncertainty', 2.0))
         self.cable_prior = cd.IntervalVector(2)
         self.cable_prior[0] = cd.Interval(theta_cw - np.deg2rad(30.0), theta_cw + np.deg2rad(30.0))
-        self.cable_prior[1] = cd.Interval(rho_cw - 2.0, rho_cw + 2.0)
+        self.cable_prior[1] = cd.Interval(rho_cw - cable_uncertainty, rho_cw + cable_uncertainty)
         self.prior_initialized = True
 
     def update(self, iping, x_cur, y_cur, psi_cur, img_det_mask, img_son_display, c_test, seuil, detector, info, geo, nav_proc, apex_col_mean, apex_row_mean):

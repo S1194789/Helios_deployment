@@ -120,7 +120,7 @@ class NavigationProcessor :
                 y_c[0]-y_c[1],
                 x_c[0]-x_c[1]
             )
-            return float(-90.0 + np.degrees(ang_rot_cable))
+            return float(90.0 - np.degrees(ang_rot_cable))
         return float(cap_cable_cfg)
 
 

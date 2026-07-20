@@ -272,7 +272,6 @@ class MosaicBuilder:
         img_FLS_mask_mos[mask_to_zero] = 0.0
         return img_FLS_mos, img_FLS_mask_mos
 
-    # --- Ping image preprocessing ---
     def _preprocess_ping(self, iping, dist_min_sonar_echant, dist_max_sonar_echant, info, crop=True):
         frame = self._src.read_ping(iping)
         if frame is None or frame.img is None:
@@ -283,23 +282,19 @@ class MosaicBuilder:
 
         flag_norm = int(self._normalizer._ncfg.flag_norm_globale)
 
+        # Always normalize on the full image first to prevent shape changes and running average resets
+        if flag_norm == 1:
+            img_pournorm = self._normalizer.shape_converter(
+                self._normalizer._img_pournorm, img.shape
+            )
+            img = self._normalizer.apply_normalization(img, img_pournorm)
+        elif flag_norm == 2:
+            img = self._normalizer.apply_online_normalization(img)
+
         if crop:
             img[:dist_min_sonar_echant, :] = 0.0
             img = img[:dist_max_sonar_echant, :]
-
-            if flag_norm == 1:
-                img_pournorm = self._normalizer.shape_converter(
-                    self._normalizer._img_pournorm, img.shape
-                )
-                img = self._normalizer.apply_normalization(img, img_pournorm)
-
         else:
-            if flag_norm == 1:
-                img_pournorm = self._normalizer.shape_converter(
-                    self._normalizer._img_pournorm, img.shape
-                )
-                img = self._normalizer.apply_normalization(img, img_pournorm)
-
             img[:dist_min_sonar_echant, :] = 0.0
             img[dist_max_sonar_echant :, :] = 0.0
         return img

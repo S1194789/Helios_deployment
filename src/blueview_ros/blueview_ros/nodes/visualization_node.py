@@ -76,6 +76,20 @@ class VisualizationNode(Node):
                 else:
                     img_det = np.frombuffer(res_msg.detection.data, dtype=np.uint8).reshape(res_msg.detection.height, res_msg.detection.width)
             
+            contours = []
+            contours_flat = getattr(res_msg, 'contours_flat', [])
+            if contours_flat is not None and len(contours_flat) > 0:
+                idx = 0
+                n_flat = len(contours_flat)
+                while idx < n_flat:
+                    n_pts = int(contours_flat[idx])
+                    idx += 1
+                    pts = []
+                    for _ in range(n_pts):
+                        pts.append([contours_flat[idx], contours_flat[idx+1]])
+                        idx += 2
+                    contours.append(np.array(pts, dtype=np.int32).reshape(-1, 1, 2))
+
             result_dict = {
                 'img_son_display': img_mos,
                 'img_det_display': img_det,
@@ -86,6 +100,7 @@ class VisualizationNode(Node):
                 'dx'             : self.dx,
                 'cc2'    : np.array(res_msg.cc2).reshape((-1, 2))    if res_msg.cc2     else np.array([]),
                 'bb2'    : np.array(res_msg.bb2).reshape((-1, 4))    if res_msg.bb2     else np.array([]),
+                'contours': contours,
                 'tracked': np.array(res_msg.tracked).reshape((-1, 2)) if res_msg.tracked else np.array([]),
                 'x_cable_img': np.array(res_msg.x_cable_img) if res_msg.x_cable_img else None,
                 'y_cable_img': np.array(res_msg.y_cable_img) if res_msg.y_cable_img else None,

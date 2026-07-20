@@ -803,6 +803,17 @@ class BlueviewHead(BlueviewCore):
         self.head = head_ptr
         self.bvt = parent_sonar.bvt # Access to BVT symbols
 
+        # SDK Level Override: Automatically set sound speed to 1495 m/s
+        # (Commented out to prevent shape mismatch with the 1245-row normalization matrix)
+        # try:
+        #     ret = self.bvt.BVTHead_SetSoundSpeed(self.head, 1495)
+        #     if ret == 0:
+        #         print("[SDK Override] Successfully set sound speed to 1495 m/s")
+        #     else:
+        #         print(f"[SDK Override] Failed to set sound speed (SDK error code: {ret})")
+        # except Exception as e:
+        #     print(f"[SDK Override] Exception while setting sound speed: {e}")
+
     def getPingCount(self):
         return self.bvt.BVTHead_GetPingCount(self.head)
 

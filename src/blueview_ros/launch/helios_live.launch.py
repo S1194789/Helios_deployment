@@ -26,7 +26,7 @@ def generate_launch_description():
                 'ip': '10.43.20.29',
                 'lib_path': sdk_path,
                 'frequency': 2250,
-                'range_start': 0.5,
+                'range_start': 0.248,
                 'range_stop': 10.0
             }]
         ),
@@ -36,7 +36,9 @@ def generate_launch_description():
             package='blueview_ros',
             executable='processing_node',
             name='processing_node',
-            output='screen'
+            output='screen',
+            sigterm_timeout='1800.0',
+            sigkill_timeout='1800.0'
         ),
 
         # 4. visualization node

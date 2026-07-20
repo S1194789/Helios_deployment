@@ -45,12 +45,14 @@ class RealtimePipeline:
         self.Nping_mos         = int(self.cfg.mosaic.Nping_mos)
         self.flag_FLS_mos      = int(self.cfg.mosaic.flag_FLS_mos)
         self.flag_rotate_cable = int(self.cfg.mosaic.flag_rotate_cable)
+        self.flag_display_rotated = bool(self.cfg.mosaic.get('flag_display_rotated', False))
         self.img_FLS_tout      = [None] * self.Nping_mos
         self.img_FLS_mask_tout = [None] * self.Nping_mos
 
         self.x_FLS_history   = []
         self.y_FLS_history   = []
         self.cap_ROV_history = []
+        self.det_on_history  = []
         self.prev_ddmin = 0.0
         self.idetec     = 0
         self.iping      = 0
@@ -106,6 +108,8 @@ class RealtimePipeline:
         if flag_norm == 1:
             img_pn = self.normalizer.shape_converter(self.normalizer._img_pournorm, img.shape)
             img    = self.normalizer.apply_normalization(img, img_pn)
+        elif flag_norm == 2:
+            img    = self.normalizer.apply_online_normalization(img)
 
         if not info.flag_theta_irregulier:
             img_pol = cree_eventail_fls_reg(img, info.theta_ouv, info.offset, info.dx)
@@ -171,6 +175,7 @@ class RealtimePipeline:
         self.x_FLS_full_history.append(curr_x_FLS)
         self.y_FLS_full_history.append(curr_y_FLS)
         self.cap_ROV_history.append(cap_ROV_val)
+        self.det_on_history.append(det_on)
 
         # 2. Run preprocessing to keep FLS image buffers updated (always done, only ~30ms)
         self.profiler.start('total')
@@ -198,9 +203,11 @@ class RealtimePipeline:
             self.x_FLS_history.pop(0)
             self.y_FLS_history.pop(0)
             self.cap_ROV_history.pop(0)
+            self.det_on_history.pop(0)
 
         # 6. Smart bypass if outside cable zone
-        if not det_on:
+        any_det_on = det_on or any(self.det_on_history)
+        if not any_det_on:
             # Generate lightweight response for visualization when det_on is False
             dummy_img = np.zeros((100, 100), dtype=np.uint8)
 
@@ -229,10 +236,10 @@ class RealtimePipeline:
             self.profiler.commit(self.iping - 1)
 
             # Handle DET OFF logging transition
-            if det_on != self.interval_tracker.det_active_prev:
+            if self.interval_tracker.det_active_prev:
                 num_frozen = len(self.interval_tracker.tracks) if self.flag_interval == 1 else 0
                 print(f"   >>> [DET OFF] Sonar detection inactive: {num_frozen} tracks frozen")
-                self.interval_tracker.det_active_prev = det_on
+                self.interval_tracker.det_active_prev = False
 
             return {
                 'img_son_display': dummy_img,
@@ -257,8 +264,8 @@ class RealtimePipeline:
                 'lon_cable'      : 0.0,
             }
 
-        # 7. Active Processing Path (det_on is True)
-        if self.interval_tracker.det_active_prev == False:
+        # 7. Active Processing Path (any_det_on is True)
+        if not self.interval_tracker.det_active_prev:
             print("   >>> [DET ON] Sonar detection active")
             self.interval_tracker.det_active_prev = True
 
@@ -313,9 +320,10 @@ class RealtimePipeline:
             c_geo, det_mask_geo, son_geo, det_geo, lims_mos = self.geo.reverse_rotate_to_geo(
                 lims_mos, img_full_shape, c, img_det_mask, img_son_display, img_det_display, cap_cable
             )
-            cc2, bb2, C_maxi, _ = self.detector.extract_detections(c_geo, det_mask_geo)
-            img_son_display = son_geo
-            img_det_display = det_geo
+            if not self.flag_display_rotated:
+                cc2, bb2, C_maxi, _ = self.detector.extract_detections(c_geo, det_mask_geo)
+                img_son_display = son_geo
+                img_det_display = det_geo
             c = c_geo
 
         # Georeferencing
@@ -336,6 +344,27 @@ class RealtimePipeline:
         _, x_cable_img, y_cable_img = self.geo.get_cable_img(
             x_utm_cable, y_utm_cable, x_utm_img, y_utm_img
         )
+
+        if self.flag_rotate_cable == 1 and self.flag_display_rotated:
+            H_full, W_full = img_full_shape
+            center = (W_full / 2.0, H_full / 2.0)
+            angle = cap_cable - 90.0
+            M_fwd = cv2.getRotationMatrix2D(center, angle, 1.0)
+            imini_r, imaxi_r, jmini_r, jmaxi_r = lims_mos_orig
+            H_cropped = imaxi_r - imini_r
+            cols = x_cable_img / dx_val
+            rows = H_cropped - 1 - (y_cable_img / dx_val)
+            cols_full = cols + jmini_r
+            rows_full = rows + imini_r
+            rotated_cols = []
+            rotated_rows = []
+            for col_f, row_f in zip(cols_full, rows_full):
+                pt = M_fwd @ np.array([col_f, row_f, 1.0])
+                rotated_cols.append(pt[0] - jmini_r)
+                rotated_rows.append(pt[1] - imini_r)
+            x_cable_img = np.array(rotated_cols) * dx_val
+            y_cable_img = (H_cropped - 1 - np.array(rotated_rows)) * dx_val
+
 
         # Run tracker
         self.profiler.start('track')
@@ -364,7 +393,7 @@ class RealtimePipeline:
             cc2 = cc2_res
             bb2 = bb2_res
             tracked_temp = tracked_arr
-            flag_OK_val = 1 if (tracked_arr is not None and len(tracked_arr) > 0) else (0 if det_on else -1)
+            flag_OK_val = 1 if (tracked_arr is not None and len(tracked_arr) > 0) else (0 if any_det_on else -1)
         else:
             result_tracker = self.tracker.update(
                 cc2, bb2, self.iping,
@@ -381,7 +410,7 @@ class RealtimePipeline:
         self.profiler.commit(self.iping - 1)
 
         # Print status
-        if (self.iping - 1) % 200 == 0 and (self.iping - 1) > 0:
+        if (self.iping - 1) % 10 == 0 and (self.iping - 1) > 0:
             self.profiler.report()
 
         # Update distance
@@ -391,12 +420,14 @@ class RealtimePipeline:
         self.x_FLS_history.pop(0)
         self.y_FLS_history.pop(0)
         self.cap_ROV_history.pop(0)
+        self.det_on_history.pop(0)
 
         # Save KML track
         lat_detec = 0.0
         lon_detec = 0.0
         Centre_encours = tracked_temp
         if flag_OK_val == 1 and isinstance(Centre_encours, np.ndarray) and Centre_encours.ndim == 2:
+            Centre_for_utm = Centre_encours
             if self.flag_interval == 1 and self.flag_rotate_cable == 1:
                 # Rotate from cable-aligned cropped coordinates to geo-oriented cropped coordinates
                 H_full, W_full = img_full_shape
@@ -415,12 +446,14 @@ class RealtimePipeline:
                     col_geo = pt_rot[0] - jmini_g
                     row_geo = pt_rot[1] - imini_g
                     Centre_geo.append([col_geo, row_geo])
-                Centre_encours = np.array(Centre_geo)
-                tracked_temp = Centre_encours
+                Centre_geo_arr = np.array(Centre_geo)
+                Centre_for_utm = Centre_geo_arr
+                if not self.flag_display_rotated:
+                    tracked_temp = Centre_geo_arr
 
-            for ii in range(len(Centre_encours)):
-                x_enc = float(Centre_encours[ii, 0]) * info.dx
-                y_enc = float(Centre_encours[ii, 1]) * info.dx
+            for ii in range(len(Centre_for_utm)):
+                x_enc = float(Centre_for_utm[ii, 0]) * info.dx
+                y_enc = float(Centre_for_utm[ii, 1]) * info.dx
                 self.x_utm_detec.append(x_enc + float(x_utm_img[0]))
                 self.y_utm_detec.append(-y_enc + float(y_utm_img[-1]))
             # Convert last point
@@ -436,6 +469,7 @@ class RealtimePipeline:
             'img_det_display': img_det_display,
             'cc2'            : cc2,
             'bb2'            : bb2,
+            'contours'       : self.detector.last_contours,
             'tracked'        : tracked_temp,
             'flag_OK'        : flag_OK_val,
             'iping'          : self.iping - 1,
@@ -454,18 +488,21 @@ class RealtimePipeline:
             'lon_cable'      : lon_detec,
         }
 
-    def _write_kml_file(self, path: str, lats, lons):
+    def _write_kml_file(self, path: str, lats, lons, name="cable_detections"):
         Path(path).parent.mkdir(parents=True, exist_ok=True)
         with open(path, 'w', encoding='utf-8') as f:
             f.write('<?xml version="1.0" encoding="UTF-8"?>\n')
             f.write('<kml xmlns="http://www.opengis.net/kml/2.2">\n<Document>\n')
+            f.write(f'  <name>{name}</name>\n')
             for i, (lat, lon) in enumerate(zip(lats, lons)):
                 f.write(f'  <Placemark><name>{i}</name>')
                 f.write(f'<Point><coordinates>{float(lon):.8f},{float(lat):.8f},0</coordinates></Point>')
                 f.write('</Placemark>\n')
             f.write('</Document>\n</kml>\n')
 
+
     def save_kml(self, path: str):
+        cable_unc = float(getattr(self.cfg.tracking, 'cable_uncertainty', 2.0))
         if self.flag_interval == 1:
             final_world_tracks, candidate_world = self.interval_tracker.get_final_results()
             combined_all = final_world_tracks + candidate_world
@@ -493,8 +530,8 @@ class RealtimePipeline:
                 x_arr = np.array(x_utm_detec)
                 y_arr = np.array(y_utm_detec)
                 lats, lons = self.geo.utm2ll(x_arr, y_arr)
-                kml_path = (path_obj.parent / f"{now_str}_{path_obj.stem}_interval.kml").resolve()
-                self._write_kml_file(str(kml_path), lats, lons)
+                kml_path = (path_obj.parent / f"{now_str}_{path_obj.stem}_interval_unc_{cable_unc:.1f}m.kml").resolve()
+                self._write_kml_file(str(kml_path), lats, lons, name=f"cable_detections_unc_{cable_unc:.1f}m")
                 print(f"[KML] saved {len(lats)} tracked points to {kml_path}")
                 print(f"      >>> Best Track :")
                 print(f"          - First Point (Start): Lat = {float(lats[0]):.8f}, Lon = {float(lons[0]):.8f}")
@@ -538,8 +575,8 @@ class RealtimePipeline:
                 x_arr_set = np.array(x_utm_detec_set)
                 y_arr_set = np.array(y_utm_detec_set)
                 lats_set, lons_set = self.geo.utm2ll(x_arr_set, y_arr_set)
-                kml_path_set = (path_obj.parent / f"{now_str}_{path_obj.stem}_interval_set.kml").resolve()
-                self._write_kml_file(str(kml_path_set), lats_set, lons_set)
+                kml_path_set = (path_obj.parent / f"{now_str}_{path_obj.stem}_interval_set_unc_{cable_unc:.1f}m.kml").resolve()
+                self._write_kml_file(str(kml_path_set), lats_set, lons_set, name=f"cable_detections_set_unc_{cable_unc:.1f}m")
                 print(f"[KML] saved {len(lats_set)} set-based tracked points to {kml_path_set}")
                 print(f"      >>> Set-based Best Track:")
                 print(f"          - First Point (Start): Lat = {float(lats_set[0]):.8f}, Lon = {float(lons_set[0]):.8f}")
@@ -553,15 +590,16 @@ class RealtimePipeline:
             import datetime
             now_str = datetime.datetime.now().strftime("%b_%d_%Y_%H%M%S")
             path_obj = Path(path).resolve()
-            real_path = (path_obj.parent / f"{now_str}_{path_obj.stem}.kml").resolve()
+            real_path = (path_obj.parent / f"{now_str}_{path_obj.stem}_unc_{cable_unc:.1f}m.kml").resolve()
             x_arr = np.array(self.x_utm_detec)
             y_arr = np.array(self.y_utm_detec)
             lats, lons = self.geo.utm2ll(x_arr, y_arr)
-            self._write_kml_file(str(real_path), lats, lons)
+            self._write_kml_file(str(real_path), lats, lons, name=f"cable_detections_unc_{cable_unc:.1f}m")
             print(f"[KML] {len(lats)} detections → {real_path}")
             print(f"      >>> Kalman Track Extents:")
             print(f"          - First Point (Start): Lat = {float(lats[0]):.8f}, Lon = {float(lons[0]):.8f}")
             print(f"          - Last Point (End):    Lat = {float(lats[-1]):.8f}, Lon = {float(lons[-1]):.8f}")
+
 
     def save_all_results(self, out_dir: str = "save_temp"):
         """Save PNG, TXT, KML results to out_dir (same as main_offline.py)"""

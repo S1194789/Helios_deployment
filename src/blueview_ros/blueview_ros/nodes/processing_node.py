@@ -16,6 +16,8 @@ from blueview_ros.core.config import cfg_data
 
 import queue
 import threading
+import bisect
+
 
 class ProcessingNode(Node):
     def __init__(self):
@@ -36,25 +38,33 @@ class ProcessingNode(Node):
         self.gnss_history = []
         self.history_lock = threading.Lock()
         
+        self.is_shutting_down = False
+        
         # Start worker thread
         self.worker_thread = threading.Thread(target=self.worker_loop, daemon=True)
         self.worker_thread.start()
         
-        # ----- 2. Subscribe to sonar and GNSS -----
-        self.sonar_sub = self.create_subscription(SonarInfo, 'sonar/info', self.sonar_callback, 10000)
-        self.gnss_sub  = self.create_subscription(GnssInfo, 'gnss/info', self.gnss_callback, 10000)
+        # ----- 2. Subscribe to sonar and GNSS -----s
+        self.sonar_sub = self.create_subscription(SonarInfo, 'sonar/info', self.sonar_callback, 200)
+        self.gnss_sub  = self.create_subscription(GnssInfo, 'gnss/info', self.gnss_callback, 2000)
         
         # ----- 3. Publish processing results -----
         self.result_pub    = self.create_publisher(SonarResult, 'sonar/result', 10)
         self.mosaic_pub    = self.create_publisher(Image, 'sonar/result/mosaic', 10)
         self.detection_pub = self.create_publisher(Image, 'sonar/result/detection', 10)
 
-        # Check for idle time
         self.last_recv_time = self.get_clock().now()
         self.idle_logged = False
         self.idle_timer = self.create_timer(2.0, self.check_idle)
         self.first_process_started = False
         self.last_gnss_recv_time = self.get_clock().now()
+
+        # FPS monitoring
+        self.last_recv_fps_time = self.get_clock().now()
+        self.recv_ping_count = 0
+        self.last_proc_fps_time = self.get_clock().now()
+        self.proc_ping_count = 0
+
 
     def check_idle(self):
         if self.job_queue.empty():
@@ -99,7 +109,8 @@ class ProcessingNode(Node):
 
     def gnss_callback(self, msg: GnssInfo):
         self.last_gnss_recv_time = self.get_clock().now()
-        t_sec = msg.header.stamp.sec + msg.header.stamp.nanosec * 1e-9
+        gnss_latency = float(getattr(cfg_data.navigation, 'gnss_latency', 0.0))
+        t_sec = msg.header.stamp.sec + msg.header.stamp.nanosec * 1e-9 - gnss_latency
         data = {
             'time': t_sec,
             'latitude': msg.latitude,
@@ -112,18 +123,29 @@ class ProcessingNode(Node):
         with self.history_lock:
             self.gnss_history.append(data)
             self.gnss_history.sort(key=lambda x: x['time'])
-            # Keep last 200 items (~20 seconds of data)
-            if len(self.gnss_history) > 20000:
+            # Large safeguard to prevent infinite growth if sonar node is not running
+            if len(self.gnss_history) > 100000:
                 self.gnss_history.pop(0)
+
 
     def sonar_callback(self, msg: SonarInfo):
         # Push raw sonar message to queue
         self.last_recv_time = self.get_clock().now()
         self.job_queue.put(msg)
 
+        self.recv_ping_count += 1
+        now_time = self.get_clock().now()
+        dt = (now_time - self.last_recv_fps_time).nanoseconds / 1e9
+        if dt >= 3.0:
+            fps = self.recv_ping_count / dt
+            self.get_logger().info(f"[processing_node] Message Receive Rate: {fps:.2f} Hz | Queue size: {self.job_queue.qsize()}")
+            self.recv_ping_count = 0
+            self.last_recv_fps_time = now_time
+
+
     def worker_loop(self):
         # ----- 4. Process queue asynchronously -----
-        while rclpy.ok() or not self.job_queue.empty():
+        while (rclpy.ok() and not self.is_shutting_down) or not self.job_queue.empty():
             try:
                 sonar_msg = self.job_queue.get(timeout=0.5)
             except queue.Empty:
@@ -136,10 +158,13 @@ class ProcessingNode(Node):
                 import time
                 wait_start = time.perf_counter()
                 
-                # Only wait if GNSS was active within the last 2.0 seconds
-                now_clock = self.get_clock().now()
-                gnss_age = (now_clock - self.last_gnss_recv_time).nanoseconds * 1e-9
-                if gnss_age < 2.0:
+                # Check if we have received any GNSS messages yet
+                has_gnss = False
+                with self.history_lock:
+                    if len(self.gnss_history) > 0:
+                        has_gnss = True
+
+                if has_gnss:
                     while rclpy.ok():
                         with self.history_lock:
                             if len(self.gnss_history) > 0 and self.gnss_history[-1]['time'] >= t_sonar:
@@ -153,21 +178,18 @@ class ProcessingNode(Node):
                 with self.history_lock:
                     history = list(self.gnss_history)
                 
-                # Search for bounding timestamps
-                for i in range(len(history) - 1):
-                    if history[i]['time'] <= t_sonar <= history[i+1]['time']:
-                        gnss1 = history[i]
-                        gnss2 = history[i+1]
-                        break
-                
-                # Fallback to nearest neighbors if bracket not found
-                if not gnss1 and len(history) > 0:
-                    if t_sonar > history[-1]['time']:
-                        gnss1 = history[-1]
-                        gnss2 = history[-1]
-                    elif t_sonar < history[0]['time']:
+                if len(history) > 0:
+                    idx = bisect.bisect_left(history, t_sonar, key=lambda x: x['time'])
+                    if idx == 0:
                         gnss1 = history[0]
                         gnss2 = history[0]
+                    elif idx == len(history):
+                        gnss1 = history[-1]
+                        gnss2 = history[-1]
+                    else:
+                        gnss1 = history[idx-1]
+                        gnss2 = history[idx]
+
                 
                 # Perform linear interpolation or use nearest fallback
                 if gnss1 and gnss2 and gnss1['time'] != gnss2['time']:
@@ -196,6 +218,31 @@ class ProcessingNode(Node):
                 else:
                     self.get_logger().warn("[Processing Node] No GNSS history available. Skipping frame.")
                     continue
+
+                # Clean up GNSS history that is older than t_sonar - 10.0
+                cutoff_time = t_sonar - 10.0
+                with self.history_lock:
+                    while len(self.gnss_history) > 100 and self.gnss_history[0]['time'] < cutoff_time:
+                        self.gnss_history.pop(0)
+
+                # Check for NaN in GNSS data and use fallback cable coordinates
+
+                import math
+                if math.isnan(lat) or math.isnan(lon):
+                    self.get_logger().warn("[Processing Node] GNSS coordinates are NaN (no lock). Using fallback cable coordinates.")
+                    try:
+                        lat = float(cfg_data.navigation.latlonCable[0][0])
+                        lon = float(cfg_data.navigation.latlonCable[0][1])
+                    except Exception:
+                        lat = 48.492123690009365
+                        lon = -4.503754128048398
+                
+                if math.isnan(yaw):
+                    yaw = 0.0
+                if math.isnan(vn): vn = 0.0
+                if math.isnan(ve): ve = 0.0
+                if math.isnan(vd): vd = 0.0
+
 
                 # Format sonar data
                 img_raw = np.array(sonar_msg.data, dtype=np.float32).reshape(
@@ -258,23 +305,52 @@ class ProcessingNode(Node):
                 res_msg.x_cable_img = self.to_float_list(res.get('x_cable_img'))
                 res_msg.y_cable_img = self.to_float_list(res.get('y_cable_img'))
 
+                contours = res.get('contours')
+                contours_flat = []
+                if contours:
+                    for cnt in contours:
+                        pts = cnt.reshape(-1, 2)
+                        contours_flat.append(float(len(pts)))
+                        for pt in pts:
+                            contours_flat.append(float(pt[0]))
+                            contours_flat.append(float(pt[1]))
+                res_msg.contours_flat = contours_flat
+
                 res_msg.x_fls   = float(res['x_fls'])
                 res_msg.y_fls   = float(res['y_fls'])
                 res_msg.yaw_fls = float(res['yaw_fls'])
                 res_msg.lat_cable = float(res.get('lat_cable', 0.0))
                 res_msg.lon_cable = float(res.get('lon_cable', 0.0))
 
-                if rclpy.ok():
+
+                if not self.is_shutting_down and rclpy.ok():
                     self.result_pub.publish(res_msg)
                     self.mosaic_pub.publish(res_msg.mosaic)
                     self.detection_pub.publish(res_msg.detection)
 
+                self.proc_ping_count += 1
+                
+                # Check actual rate, using python print if shutting down to avoid rosout context error
+                now_time = self.get_clock().now() if rclpy.ok() else None
+                if now_time is not None:
+                    dt = (now_time - self.last_proc_fps_time).nanoseconds / 1e9
+                    if dt >= 3.0:
+                        fps = self.proc_ping_count / dt
+                        if not self.is_shutting_down:
+                            self.get_logger().info(f"[processing_node] Actual Processing Rate: {fps:.2f} Hz")
+                        else:
+                            print(f"[processing_node] Actual Processing Rate: {fps:.2f} Hz")
+                        self.proc_ping_count = 0
+                        self.last_proc_fps_time = now_time
+
             except Exception as e:
-                # Log only if ROS context is alive
-                if rclpy.ok():
+                # Log only if ROS context is alive and we are not shutting down
+                if not self.is_shutting_down and rclpy.ok():
                     self.get_logger().error(f"Error in Worker Thread: {e}")
                     import traceback
                     self.get_logger().error(traceback.format_exc())
+                else:
+                    print(f"Error in Worker Thread during shutdown: {e}")
             finally:
                 self.job_queue.task_done()
 
@@ -285,14 +361,19 @@ def main(args=None):
     try:
         rclpy.spin(node)
     except KeyboardInterrupt:
-        pass
+        print(f"\n[Processing Node] Ctrl+C detected! Processing remaining {node.job_queue.qsize()} pings in the queue. Please wait...")
     finally:
         # Finish pending queue tasks before saving results
+        node.is_shutting_down = True
         try:
             node.job_queue.join()
         except KeyboardInterrupt:
             pass
         # Save PNG, TXT, KML to save_temp folder
+        try:
+            node.worker_thread.join(timeout=2.0)
+        except Exception:
+            pass
         node.processor.save_all_results(out_dir="save_temp")
         node.destroy_node()
         if rclpy.ok():

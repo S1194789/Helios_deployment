@@ -38,6 +38,7 @@ class LiveSonarSource :
         self.head_dic = {}
         self.head = None
         self.connected = False
+        self.last_processed_ping_idx = -1
 
     def connect(self) -> bool :
         try :
@@ -70,6 +71,7 @@ class LiveSonarSource :
             #self.sonar.bvt.BVTSonar_GetSerialNumber(self.sonar.sonar, sn, 32)
             #print(f"[SonarSource] Finalizing Connection... Serial: {sn.value.decode()}")
             self.connected = True
+            self.last_processed_ping_idx = -1
             return True
         except Exception as e:
             print(f'[blueview] failed to connect to blueview {self.ip}.. Error: {e}')
@@ -109,7 +111,7 @@ class LiveSonarSource :
             print(f"[blueview] set_range failed: {e}")
             return False
     
-    def get_ping(self, ping_idx: int):
+    def get_ping(self, ping_idx: int = None):
         """
         Returns: (SonarFrame, FileInfo, timestamp)
         """
@@ -120,44 +122,58 @@ class LiveSonarSource :
             ping_count = self.head.getPingCount()
             if ping_count <= 0: return None, None, None
             
-            # --- 2. get_ping ---
-            ping_obj = self.head.getPing(ping_count - 1)
+            # --- 2. determine ping index to read and get ping ---
+            if ping_idx is not None:
+                target_idx = ping_idx
+                if target_idx >= ping_count:
+                    return None, None, None
+                ping_obj = self.head.getPing(target_idx)
+            else:
+                # For live network streams, using index-based tracking causes race conditions 
+                # (getting Timeout error 18 because the packet is not fully assembled).
+                # Using -1 blocks safely until the next complete ping is received.
+                ping_obj = self.head.getPing(-1)
+                target_idx = ping_obj.index
+
             ts = ping_obj.getTimestamp()
             
-            # --- 3. get Polar image (R-Theta) ---
+            # --- 4. get Polar image (R-Theta) ---
             self.head.sonar.setImageType(BlueviewCore.BVTHEAD_IMAGE_RTHETA)
             mag_polar = ping_obj.getMagImage()
             w_p, h_p = mag_polar.getWidth(), mag_polar.getHeight()
             pixel_ptr_p = mag_polar.getBits()
             data_ptr_p = cast(pixel_ptr_p, POINTER(c_uint16))
             img_polar = np.ctypeslib.as_array(data_ptr_p, shape=(h_p, w_p)).copy()
+            # Flip range vertically to match offline processing (increasing range)
+            img_polar = img_polar[::-1, :]
             
-            # --- 4. get Cartesian image (XY - SDK Fan) ---
-            self.head.sonar.setImageType(BlueviewCore.BVTHEAD_IMAGE_XY)
-            mag_fan = ping_obj.getMagImage()
-            w_f, h_f = mag_fan.getWidth(), mag_fan.getHeight()
-            pixel_ptr_f = mag_fan.getBits()
-            data_ptr_f = cast(pixel_ptr_f, POINTER(c_uint16))
-            img_fan = np.ctypeslib.as_array(data_ptr_f, shape=(h_f, w_f)).copy()
+            # --- 5. get Cartesian image (XY - SDK Fan) [DISABLED for optimization] ---
+            # self.head.sonar.setImageType(BlueviewCore.BVTHEAD_IMAGE_XY)
+            # mag_fan = ping_obj.getMagImage()
+            # w_f, h_f = mag_fan.getWidth(), mag_fan.getHeight()
+            # pixel_ptr_f = mag_fan.getBits()
+            # data_ptr_f = cast(pixel_ptr_f, POINTER(c_uint16))
+            # img_fan = np.ctypeslib.as_array(data_ptr_f, shape=(h_f, w_f)).copy()
+            img_fan = None
             
-            frame = SonarFrame(img_polar=img_polar, img_fan=img_fan, iping=ping_idx)
+            frame = SonarFrame(img_polar=img_polar, img_fan=img_fan, iping=target_idx)
             
-            # --- 5. range and offset ---
+            # --- 6. range and offset ---
             range_tot = self.head.getStopRange()
             offset = self.head.getStartRange()
             
-            # --- 6. get_fov_angle from fan image ---
-            min_a = mag_fan.bvt.BVTMagImage_GetFOVMinAngle(mag_fan.magImage)
-            max_a = mag_fan.bvt.BVTMagImage_GetFOVMaxAngle(mag_fan.magImage)
+            # --- 7. get_fov_angle from polar image ---
+            min_a = mag_polar.bvt.BVTMagImage_GetFOVMinAngle(mag_polar.magImage)
+            max_a = mag_polar.bvt.BVTMagImage_GetFOVMaxAngle(mag_polar.magImage)
             theta_ouv = abs(max_a - min_a)
             
-            # --- 7. dx, dy calculation ---
+            # --- 8. dx, dy calculation ---
             dx = (range_tot - offset) / h_p if h_p > 0 and (range_tot - offset) > 0 \
                  else float(self.cfg.polar.resol if self.cfg else 0.05)
             dy = dx
             theta = np.linspace(min_a, max_a, w_p).astype(np.float32)
             
-            # --- 8. FileInfo ---
+            # --- 9. FileInfo ---
             range_tot = range_tot if range_tot > 0 else float(self.cfg.polar.range_tot if self.cfg else 30.0)
             offset = offset if offset >= 0  else float(self.cfg.polar.offset if self.cfg else 0.5)
             theta_ouv = float(theta_ouv) if theta_ouv > 0 else float(self.cfg.polar.theta_ouv if self.cfg else 45.0)

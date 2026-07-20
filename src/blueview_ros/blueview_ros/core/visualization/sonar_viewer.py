@@ -188,17 +188,25 @@ class SonarViewer:
             vis_son = vis_son_orig
             vis_det = vis_det_orig
         
-        cc2     = r.get('cc2')
-        bb2     = r.get('bb2')
-        tracked = r.get('tracked')
-        x_cable = r.get('x_cable_img')
-        y_cable = r.get('y_cable_img')
-        dx      = r.get('dx', 1.0)
-        flag_OK = r.get('flag_OK', -1)
-        iping   = r.get('iping', 0)
+        cc2      = r.get('cc2')
+        bb2      = r.get('bb2')
+        contours = r.get('contours')
+        tracked  = r.get('tracked')
+        x_cable  = r.get('x_cable_img')
+        y_cable  = r.get('y_cable_img')
+        dx       = r.get('dx', 1.0)
+        flag_OK  = r.get('flag_OK', -1)
+        iping    = r.get('iping', 0)
         
-        # Draw bounding boxes
-        if isinstance(bb2, np.ndarray) and len(bb2) > 0:
+        # Draw contours (actual bumpy shapes)
+        if isinstance(contours, (list, tuple)) and len(contours) > 0:
+            scaled_contours = []
+            for cnt in contours:
+                scaled_cnt = (cnt * scale_factor).astype(np.int32)
+                scaled_contours.append(scaled_cnt)
+            cv2.drawContours(vis_det, scaled_contours, -1, (0, 0, 255), 2)
+        elif isinstance(bb2, np.ndarray) and len(bb2) > 0:
+            # Fallback to bounding boxes
             for x, y, w, h in bb2:
                 cv2.rectangle(vis_det, 
                               (int(x * scale_factor), int(y * scale_factor)), 
@@ -371,6 +379,7 @@ def plot_tracker_results(
         return
 
     out_dir = Path(out_dir).resolve()
+    cable_unc = float(getattr(cfg.tracking, 'cable_uncertainty', 2.0))
 
     # Group and filter tracks
     if group_by_set:
@@ -410,6 +419,7 @@ def plot_tracker_results(
         meta_header.append(f"   r_max             : {float(getattr(cfg.tracking, 'r_max', 10.0))} m")
         meta_header.append(f"   theta_fov_min_deg : {float(getattr(cfg.tracking, 'theta_fov_min_deg', 30.0))} deg")
         meta_header.append(f"   theta_fov_max_deg : {float(getattr(cfg.tracking, 'theta_fov_max_deg', 150.0))} deg")
+        meta_header.append(f"   cable_uncertainty : {cable_unc} m")
         
         # [detection]
         meta_header.append(f"   seuil_aires       : {float(getattr(cfg.detection, 'seuil_aires', 200.0))}")
@@ -500,9 +510,10 @@ def plot_tracker_results(
     ranking_txt = meta_txt + "\n".join(ranking_lines)
  
     if group_by_set:
-        txt_path = (out_dir / f"{time_prefix}_interval_cable_ranking_set.txt").resolve()
+        txt_path = (out_dir / f"{time_prefix}_interval_cable_ranking_set_unc_{cable_unc:.1f}m.txt").resolve()
     else:
-        txt_path = (out_dir / f"{time_prefix}_interval_cable_ranking.txt").resolve()
+        txt_path = (out_dir / f"{time_prefix}_interval_cable_ranking_unc_{cable_unc:.1f}m.txt").resolve()
+
         
     try:
         with open(txt_path, 'w', encoding='utf-8') as f:
@@ -543,7 +554,7 @@ def plot_tracker_results(
 
         cable_prior_norm = cd.IntervalVector(2)
         cable_prior_norm[0] = cd.Interval(theta_cw - np.deg2rad(30.0), theta_cw + np.deg2rad(30.0))
-        cable_prior_norm[1] = cd.Interval(rho_cw - 2.0, rho_cw + 2.0)
+        cable_prior_norm[1] = cd.Interval(rho_cw - cable_unc, rho_cw + cable_unc)
     else:
         x_cable_prior_rot = None
         y_cable_prior_rot = None
@@ -789,20 +800,20 @@ def plot_tracker_results(
         ax2.plot(x_gt_orig_rot, y_gt_orig_rot, color='red', marker='x', linestyle='None', label='GT Cable (Points)', alpha=0.8)
         # Boundaries of the prior corridor
         if x_cable_local is not None and y_cable_local is not None:
-            y_lo_prior  = ((rho_cw - 2.0) - x_range * np.cos(theta_cw)) / np.sin(theta_cw)
-            y_hi_prior  = ((rho_cw + 2.0) - x_range * np.cos(theta_cw)) / np.sin(theta_cw)
-            ax2.plot(x_range, y_lo_prior, color='red', linestyle='--', label='Prior Corridor (±2m)', alpha=0.6, linewidth=1.0)
+            y_lo_prior  = ((rho_cw - cable_unc) - x_range * np.cos(theta_cw)) / np.sin(theta_cw)
+            y_hi_prior  = ((rho_cw + cable_unc) - x_range * np.cos(theta_cw)) / np.sin(theta_cw)
+            ax2.plot(x_range, y_lo_prior, color='red', linestyle='--', label=f'Prior Corridor (±{cable_unc:.1f}m)', alpha=0.6, linewidth=1.0)
             ax2.plot(x_range, y_hi_prior, color='red', linestyle='--', alpha=0.6, linewidth=1.0)
     else:
         if x_cable_local is not None and y_cable_local is not None:
             y_mid_prior = (rho_cw - x_range * np.cos(theta_cw)) / np.sin(theta_cw)
-            y_lo_prior  = ((rho_cw - 2.0) - x_range * np.cos(theta_cw)) / np.sin(theta_cw)
-            y_hi_prior  = ((rho_cw + 2.0) - x_range * np.cos(theta_cw)) / np.sin(theta_cw)
+            y_lo_prior  = ((rho_cw - cable_unc) - x_range * np.cos(theta_cw)) / np.sin(theta_cw)
+            y_hi_prior  = ((rho_cw + cable_unc) - x_range * np.cos(theta_cw)) / np.sin(theta_cw)
 
             # Center line
             ax2.plot(x_range, y_mid_prior, color='red', marker='x', linestyle=':', markevery=10, label='Prior Cable (Center)', alpha=0.8, linewidth=1.0)
             # Boundaries
-            ax2.plot(x_range, y_lo_prior, color='red', linestyle='--', label='Prior Corridor (±2m)', alpha=0.6, linewidth=1.0)
+            ax2.plot(x_range, y_lo_prior, color='red', linestyle='--', label=f'Prior Corridor (±{cable_unc:.1f}m)', alpha=0.6, linewidth=1.0)
             ax2.plot(x_range, y_hi_prior, color='red', linestyle='--', alpha=0.6, linewidth=1.0)
 
     # Project top tracks
@@ -833,7 +844,8 @@ def plot_tracker_results(
             ax2.plot(x_range, y_mid_best, color=color, linestyle='-', lw=3.0, zorder=4,
                      label=f'Set #{set_num} Best Track (Passes: {best_track[4]}, Consec: {best_track[2]})')
             ax2.fill_between(x_range, y_lo_best, y_hi_best, color=color, alpha=0.15,
-                             label=f'Set #{set_num} Best Uncertainty')
+                             label=f'Set #{set_num} Best Uncertainty (±{cable_unc:.1f}m)')
+
 
             # Plot other member tracks of the same set with lighter lines
             other_plotted = False
@@ -859,7 +871,8 @@ def plot_tracker_results(
                  label=f'Rank 1 Best Track (Passes: {best_passes}, Consec: {best_consec})')
                  
         ax2.fill_between(x_range, y_lo, y_hi, color='magenta', alpha=0.15,
-                         label='Rank 1 Uncertainty Corridor')
+                         label=f'Rank 1 Uncertainty Corridor (±{cable_unc:.1f}m)')
+
 
     ax2.set_xlabel('X (m)', fontsize=11)
     ax2.set_ylabel('Y (m)', fontsize=11)
@@ -870,9 +883,10 @@ def plot_tracker_results(
     ax2.set_ylim(np.min(y_FLS_rot) - 10, np.max(y_FLS_rot) + 10)
 
     if group_by_set:
-        map_path = (out_dir / f"{time_prefix}_interval_cable_map_set.png").resolve()
+        map_path = (out_dir / f"{time_prefix}_interval_cable_map_set_unc_{cable_unc:.1f}m.png").resolve()
     else:
-        map_path = (out_dir / f"{time_prefix}_interval_cable_map.png").resolve()
+        map_path = (out_dir / f"{time_prefix}_interval_cable_map_unc_{cable_unc:.1f}m.png").resolve()
+
         
     try:
         plt.savefig(str(map_path), dpi=150, bbox_inches='tight')

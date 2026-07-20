@@ -10,10 +10,13 @@ class Normalizer:
         # Load config
         self._ncfg = cfg.normalization
         self._img_pournorm: np.ndarray = None
+        self._running_average: np.ndarray = None
+        self._alpha = float(getattr(self._ncfg, 'online_alpha', 0.02))
         self._load()
 
     def _load(self):  
-        if int(self._ncfg.flag_norm_globale) == 0: # No normalization 
+        flag_norm = int(self._ncfg.flag_norm_globale)
+        if flag_norm != 1: # No global file-based normalization 
             self._img_pournorm = None
             return
 
@@ -61,5 +64,17 @@ class Normalizer:
             img = img_norm / mean_norm * moy 
         else:
             img = img_norm
-
         return img
+
+    def apply_online_normalization(self, img: np.ndarray) -> np.ndarray:
+        # Convert image to float32
+        img_nat = img.astype(np.float32, copy=True)
+        
+        # Initialize or update the running average
+        if self._running_average is None or self._running_average.shape != img_nat.shape:
+            self._running_average = img_nat.copy()
+        else:
+            self._running_average = (1.0 - self._alpha) * self._running_average + self._alpha * img_nat
+            
+        # Apply normalization using the running average as the reference matrix
+        return self.apply_normalization(img_nat, self._running_average)

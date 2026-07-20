@@ -20,4 +20,6 @@ float64 lon_cable
 float64 x_fls            # 가공된 UTM X
 float64 y_fls            # 가공된 UTM Y
 float64 yaw_fls          # 가공된 헤딩
+float32[] contours_flat  # Flat contours [num_points, x1, y1, x2, y2, ...]
+
 

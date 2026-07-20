@@ -10,6 +10,8 @@ from blueview_ros.core.config import cfg_data
 from blueview_ros.drivers.live_sonar import LiveSonarSource
 
 import blueview_ros.sdk as _sdk_pkg
+import threading
+import time
 _DEFAULT_LIB_PATH = str(Path(_sdk_pkg.__file__).resolve().parent / 'libbvtsdk.so.3.5.0')
 
 class SonarNode(Node):
@@ -17,20 +19,23 @@ class SonarNode(Node):
         super().__init__('blueview_sonar_node')
 
         # ----- 1. Declare parameters -----
+        yaml_scale = int(getattr(cfg_data.polar, 'downsample_scale', 2))
         self.declare_parameters(
             namespace='',
             parameters=[
                 ('ip',          '10.43.20.29'),
                 ('lib_path',    _DEFAULT_LIB_PATH),
-                ('publish_rate', 1.0),
+                ('publish_rate', 20.0),
                 ('frequency',    2250), # default value
-                ('range_start',  3.0),
+                ('range_start',  0.248),
                 ('range_stop',   10.0),
+                ('downsample_scale', yaml_scale),
             ]
         )
 
         self.ip       = self.get_parameter('ip').value
         self.lib_path = self.get_parameter('lib_path').value
+        self.downsample_scale = self.get_parameter('downsample_scale').value
         self.ping_counter = 0
 
         # ----- 2. Connect to live sonar -----
@@ -59,12 +64,17 @@ class SonarNode(Node):
         self.add_on_set_parameters_callback(self.parameter_callback)
 
         # ----- 5. Setup ROS publishers and timer -----
-        self.publisher_ = self.create_publisher(SonarInfo, 'sonar/info',      10)
-        self.image_pub  = self.create_publisher(Image,     'sonar/image_raw', 10)
-        self.fan_pub    = self.create_publisher(Image,     'sonar/image_fan', 10)
+        self.publisher_ = self.create_publisher(SonarInfo, 'sonar/info',      200)
+        self.image_pub  = self.create_publisher(Image,     'sonar/image_raw', 200)
+        self.fan_pub    = self.create_publisher(Image,     'sonar/image_fan', 200)
 
-        period = 1.0 / self.get_parameter('publish_rate').value
-        self.timer = self.create_timer(period, self.timer_callback)
+        self.last_fps_time = self.get_clock().now()
+        self.ping_count_fps = 0
+
+        # Start continuous blocking acquisition thread (lossless)
+        self.acq_thread = threading.Thread(target=self.acq_loop, daemon=True)
+        self.acq_thread.start()
+
 
         # ----- 6. Setup ROS services -----
         self.srv_frequency = self.create_service(
@@ -194,30 +204,83 @@ class SonarNode(Node):
             
         return response
 
-    # ── timer callback ──────────────────────────────────────────────
+    def acq_loop(self):
+        self.get_logger().info("[sonar_node] Starting continuous lossless acquisition loop...")
+        while rclpy.ok():
+            try:
+                frame, info, ts = self.source.get_ping()
+                if frame is None or info is None:
+                    time.sleep(0.01)
+                    continue
+                self.publish_ping(frame, info, ts)
+            except Exception as e:
+                self.get_logger().error(f"[sonar_node] Error in acquisition loop: {e}")
+                time.sleep(0.1)
 
-    def timer_callback(self):
-        frame, info, ts = self.source.get_ping(self.ping_counter)
-        if frame is None or info is None:
-            return
+    def publish_ping(self, frame, info, ts):
+        # Calculate actual FPS (receive rate)
+        self.ping_count_fps += 1
+        now_time = self.get_clock().now()
+        dt = (now_time - self.last_fps_time).nanoseconds / 1e9
+        if dt >= 3.0:  # Report every 3 seconds
+            actual_fps = self.ping_count_fps / dt
+            self.get_logger().info(f"[sonar_node] Actual acquisition rate: {actual_fps:.2f} Hz")
+            self.ping_count_fps = 0
+            self.last_fps_time = now_time
+
 
         # SonarInfo
         msg = SonarInfo()
-        msg.header.stamp    = self.get_clock().now().to_msg()
+        
+        # Jitter-free timestamping using Windows SDK timestamp (ts) aligned to Linux clock
+        if ts > 0.0:
+            now_sec = now_time.nanoseconds * 1e-9
+            current_offset = now_sec - ts
+            if not hasattr(self, '_min_clock_offset') or self._min_clock_offset is None:
+                self._min_clock_offset = current_offset
+            else:
+                # Slowly adapt or track the minimum offset to filter out network transmission jitter
+                self._min_clock_offset = min(self._min_clock_offset, current_offset)
+                
+            corrected_time_sec = ts + self._min_clock_offset
+            sec = int(corrected_time_sec)
+            nanosec = int((corrected_time_sec - sec) * 1e9)
+            msg.header.stamp.sec = sec
+            msg.header.stamp.nanosec = nanosec
+        else:
+            msg.header.stamp = now_time.to_msg()
+            
         msg.header.frame_id = 'sonar_link'
-        msg.data      = frame.img_polar.flatten().tolist()
-        msg.theta     = info.theta.tolist()
+        
+        # Apply downsampling if downsample_scale > 1
+        img_polar = frame.img_polar
+        theta = info.theta
+        dx = info.dx
+        dy = info.dy
+        nbrange = info.nbrange
+        nbvoies = info.nbvoies
+
+        if self.downsample_scale > 1:
+            img_polar = img_polar[::self.downsample_scale, ::self.downsample_scale]
+            theta = theta[::self.downsample_scale]
+            dx = dx * self.downsample_scale
+            dy = dy * self.downsample_scale
+            nbrange = img_polar.shape[0]
+            nbvoies = img_polar.shape[1]
+            
+        msg.data      = img_polar.flatten().tolist()
+        msg.theta     = theta.tolist()
         msg.range_tot = info.range_tot
         msg.offset    = info.offset
-        msg.nbrange   = info.nbrange
-        msg.nbvoies   = info.nbvoies
+        msg.nbrange   = nbrange
+        msg.nbvoies   = nbvoies
         msg.theta_ouv = info.theta_ouv
-        msg.dx        = info.dx
-        msg.dy        = info.dy
+        msg.dx        = dx
+        msg.dy        = dy
         self.publisher_.publish(msg)
 
         # Polar image
-        arr = frame.img_polar.copy().astype(np.float32)
+        arr = img_polar.copy().astype(np.float32)
         lo, hi = np.percentile(arr, [2, 98])
         norm = np.clip((arr - lo) / (hi - lo + 1e-5) * 255, 0, 255).astype(np.uint8)
 
@@ -232,18 +295,19 @@ class SonarNode(Node):
 
         # Fan image
         try:
-            fan = frame.img_fan.copy().astype(np.float32)
-            lo_f, hi_f = np.percentile(fan, [2, 98])
-            f_norm = np.clip((fan - lo_f) / (hi_f - lo_f + 1e-5) * 255, 0, 255).astype(np.uint8)
+            if frame.img_fan is not None:
+                fan = frame.img_fan.copy().astype(np.float32)
+                lo_f, hi_f = np.percentile(fan, [2, 98])
+                f_norm = np.clip((fan - lo_f) / (hi_f - lo_f + 1e-5) * 255, 0, 255).astype(np.uint8)
 
-            f_msg = Image()
-            f_msg.header    = i_msg.header
-            f_msg.height, f_msg.width = f_norm.shape
-            f_msg.encoding  = 'mono8'
-            f_msg.is_bigendian = False
-            f_msg.step      = f_msg.width
-            f_msg.data      = f_norm.tobytes()
-            self.fan_pub.publish(f_msg)
+                f_msg = Image()
+                f_msg.header    = i_msg.header
+                f_msg.height, f_msg.width = f_norm.shape
+                f_msg.encoding  = 'mono8'
+                f_msg.is_bigendian = False
+                f_msg.step      = f_msg.width
+                f_msg.data      = f_norm.tobytes()
+                self.fan_pub.publish(f_msg)
         except Exception as e:
             self.get_logger().error(f"Fan image error: {e}")
 
