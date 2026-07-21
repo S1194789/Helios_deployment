@@ -841,10 +841,10 @@ def plot_tracker_results(
             
             # Plot the best track with high visibility
             y_lo_best, y_hi_best, y_mid_best = get_line_corridor(best_track[0], x_range)
-            ax2.plot(x_range, y_mid_best, color=color, linestyle='-', lw=3.0, zorder=4,
+            ax2.plot(x_range, y_mid_best, color='magenta', linestyle='-', lw=3.0, zorder=4,
                      label=f'Set #{set_num} Best Track (Passes: {best_track[4]}, Consec: {best_track[2]})')
-            ax2.fill_between(x_range, y_lo_best, y_hi_best, color=color, alpha=0.15,
-                             label=f'Set #{set_num} Best Uncertainty (±{cable_unc:.1f}m)')
+            # ax2.fill_between(x_range, y_lo_best, y_hi_best, color='magenta', alpha=0.15,
+            #                  label=f'Set #{set_num} Best Uncertainty (±{cable_unc:.1f}m)')
 
 
             # Plot other member tracks of the same set with lighter lines
@@ -854,7 +854,7 @@ def plot_tracker_results(
                 y_lo, y_hi, y_mid = get_line_corridor(w_box, x_range)
                 lbl = f'Set #{set_num} Other Tracks (Total: {len(best_set_tracks)-1})' if not other_plotted else ""
                 ax2.plot(x_range, y_mid, color=color, linestyle='--', lw=1.2, alpha=0.6, zorder=3, label=lbl)
-                ax2.fill_between(x_range, y_lo, y_hi, color=color, alpha=0.03)
+                # ax2.fill_between(x_range, y_lo, y_hi, color=color, alpha=0.03)
                 other_plotted = True
     else:
         other_plotted2 = False
@@ -863,15 +863,15 @@ def plot_tracker_results(
             ax2.plot(x_range, y_mid, 'g-', lw=1.2, alpha=0.5,
                      label='Rank 2-10' if not other_plotted2 else "")
                      
-            ax2.fill_between(x_range, y_lo, y_hi, color='limegreen', alpha=0.015)
+            # ax2.fill_between(x_range, y_lo, y_hi, color='limegreen', alpha=0.015)
             other_plotted2 = True
     
         y_lo, y_hi, y_mid = get_line_corridor(best_box, x_range)
         ax2.plot(x_range, y_mid, color='magenta', linestyle='-', lw=2.5, zorder=3,
                  label=f'Rank 1 Best Track (Passes: {best_passes}, Consec: {best_consec})')
                  
-        ax2.fill_between(x_range, y_lo, y_hi, color='magenta', alpha=0.15,
-                         label=f'Rank 1 Uncertainty Corridor (±{cable_unc:.1f}m)')
+        # ax2.fill_between(x_range, y_lo, y_hi, color='magenta', alpha=0.15,
+        #                  label=f'Rank 1 Uncertainty Corridor (±{cable_unc:.1f}m)')
 
 
     ax2.set_xlabel('X (m)', fontsize=11)

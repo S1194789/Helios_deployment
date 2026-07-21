@@ -149,13 +149,13 @@ def run_continuous_tracker(
         theta_fov_min = np.deg2rad(float(cfg.tracking.theta_fov_min_deg))
     else:
         FOV_DEG = float(cfg.polar.theta_ouv) / 2.0
-        theta_fov_min = np.deg2rad(90.0 - FOV_DEG + 10.0)
+        theta_fov_min = np.deg2rad(90.0 - FOV_DEG)
 
     if hasattr(cfg.tracking, 'theta_fov_max_deg'):
         theta_fov_max = np.deg2rad(float(cfg.tracking.theta_fov_max_deg))
     else:
         FOV_DEG = float(cfg.polar.theta_ouv) / 2.0
-        theta_fov_max = np.deg2rad(90.0 + FOV_DEG - 10.0)
+        theta_fov_max = np.deg2rad(90.0 + FOV_DEG)
 
     fov_box = cd.IntervalVector([cd.Interval(theta_fov_min, theta_fov_max),
                                  cd.Interval(r_min, r_max)])
@@ -553,13 +553,13 @@ class IntervalTrackerOnline:
             self.theta_fov_min = np.deg2rad(float(cfg.tracking.theta_fov_min_deg))
         else:
             FOV_DEG = float(cfg.polar.theta_ouv) / 2.0
-            self.theta_fov_min = np.deg2rad(90.0 - FOV_DEG + 10.0)
+            self.theta_fov_min = np.deg2rad(90.0 - FOV_DEG)
 
         if hasattr(cfg.tracking, 'theta_fov_max_deg'):
             self.theta_fov_max = np.deg2rad(float(cfg.tracking.theta_fov_max_deg))
         else:
             FOV_DEG = float(cfg.polar.theta_ouv) / 2.0
-            self.theta_fov_max = np.deg2rad(90.0 + FOV_DEG - 10.0)
+            self.theta_fov_max = np.deg2rad(90.0 + FOV_DEG)
 
         self.fov_box = cd.IntervalVector([cd.Interval(self.theta_fov_min, self.theta_fov_max),
                                           cd.Interval(self.r_min, self.r_max)])

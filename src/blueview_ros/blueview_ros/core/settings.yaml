@@ -1,7 +1,65 @@
 
 raw :
   loc : 'data' #C:\\Users\\HYEJOO KWON\\.vscode\\Ensta\\data
-#2250 10m 450 500 , 1070-1110, 1700,1795
+
+  # =========================================================================
+  # 1. Non-Armored (논 아모드)
+  # =========================================================================
+  # 10-56-34
+  #bin_fic : 'data_mag_bourgblanc_jullet/ellipse_A_17_Jul_2026_10-56-34.bin'
+  #txt_fic : 'data_mag_bourgblanc_jullet/time_A_17_Jul_2026_10-56-34.txt'
+  #son_fic : 'data_sonar_bourgblanc_jullet/Jul_17_2026_105647_merged.son'
+
+  # 11-03-41
+  #bin_fic : 'data_mag_bourgblanc_jullet/ellipse_A_17_Jul_2026_11-03-41.bin'
+  #txt_fic : 'data_mag_bourgblanc_jullet/time_A_17_Jul_2026_11-03-41.txt'
+  #son_fic : 'data_sonar_bourgblanc_jullet/Jul_17_2026_110401.son'
+
+  # 11-34-13
+  #bin_fic : 'data_mag_bourgblanc_jullet/ellipse_A_17_Jul_2026_11-34-13.bin'
+  #txt_fic : 'data_mag_bourgblanc_jullet/time_A_17_Jul_2026_11-34-13.txt'
+  #son_fic : 'data_sonar_bourgblanc_jullet/Jul_17_2026_113505_merged.son'
+
+  # 13-29-26
+  #bin_fic : 'data_mag_bourgblanc_jullet/ellipse_A_17_Jul_2026_13-29-26.bin'
+  #txt_fic : 'data_mag_bourgblanc_jullet/time_A_17_Jul_2026_13-29-26.txt'
+  #son_fic : 'data_sonar_bourgblanc_jullet/Jul_17_2026_132937_merged.son'
+
+  # =========================================================================
+  # 2. Armored (아모드)
+  # =========================================================================
+  # 10-11-34
+  #bin_fic : 'data_mag_bourgblanc_jullet/ellipse_A_17_Jul_2026_10-11-34.bin'
+  #txt_fic : 'data_mag_bourgblanc_jullet/time_A_17_Jul_2026_10-11-34.txt'
+  #son_fic : 'data_sonar_bourgblanc_jullet/Jul_17_2026_101142_merged.son'
+
+  # 10-23-54
+  #bin_fic : 'data_mag_bourgblanc_jullet/ellipse_A_17_Jul_2026_10-23-54.bin'
+  #txt_fic : 'data_mag_bourgblanc_jullet/time_A_17_Jul_2026_10-23-54.txt'
+  #son_fic : 'data_sonar_bourgblanc_jullet/Jul_17_2026_102400_merged.son'
+
+  # 13-50-34
+  #bin_fic : 'data_mag_bourgblanc_jullet/ellipse_A_17_Jul_2026_13-50-34.bin'
+  #txt_fic : 'data_mag_bourgblanc_jullet/time_A_17_Jul_2026_13-50-34.txt'
+  #son_fic : 'data_sonar_bourgblanc_jullet/Jul_17_2026_135043_merged.son'
+
+  # 13-59-14
+  #bin_fic : 'data_mag_bourgblanc_jullet/ellipse_A_17_Jul_2026_13-59-14.bin'
+  #txt_fic : 'data_mag_bourgblanc_jullet/time_A_17_Jul_2026_13-59-14.txt'
+  #son_fic : 'data_sonar_bourgblanc_jullet/Jul_17_2026_135924_merged.son'
+
+  # =========================================================================
+  # Existing / Default Datasets
+  # =========================================================================
+#   bin_fic : 'ellipse_A_17_Jul_2026_15-28-30.bin'
+#   txt_fic : 'time_A_17_Jul_2026_15-28-30.txt'
+#   son_fic : 'Jul_17_2026_152833_merged.son'
+# #2250 10m 450 500 , 1070-1110, 1700,1795
+  #bin_fic : 'ellipse_A_17_Jul_2026_15-39-24.bin' 
+  #txt_fic : 'time_A_17_Jul_2026_15-39-24.txt'
+  #son_fic : 'Jul_17_2026_153928_merged.son'
+
+
   bin_fic : 'ellipse_27_Mar_2026_11-25-22.bin' 
   txt_fic : 'time_27_Mar_2026_11-25-22.txt'
   son_fic : 'Mar_27_2026_112524_merged.son' #'Mar_27_2026_112524_2.son'
@@ -27,9 +85,9 @@ raw :
   #txt_fic : 'time_19_Jan_2026_15-54-30.txt' #'time_24_Mar_2026_16-34-56.txt' #
   #son_fic : 'Jan_19_2026_155501_1.son'
 
-  iping_deb_ProV: 300
+  iping_deb_ProV: 0
          # 시작 핑 인덱스 (동기화 후 0-indexed)
-  iping_fin_ProV: 6640        # 끝 핑 (-1 또는 'end': 마지막까지)
+  iping_fin_ProV: -1     # 끝 핑 (-1 또는 'end': 마지막까지)
   pas: 1                     # 핑 스텝
   rate: 10.0                # 실시간 재게시 속도 (Hz)
   lib_path: '../sdk/libbvtsdk.so.3.5.0' # 'C:\\Users\\HYEJOO KWON\\.vscode\\Ensta\\pysonars-master\\blueview\\libbvtsdk.so.3.5.0'   # BlueView SDK 동적 라이브러리 경로
@@ -63,12 +121,12 @@ navigation:
   type_nav: 1                  # 1: HDF5 내부, 2: 외부 파일
   zoneUTM: 30
   latlonCable:
-    - [48.49213419,-4.50418694] # interval 결과로 만든 new cable lat lon
-    - [48.49216073,-4.50390777]
+    # - [48.49213419,-4.50418694] # interval 결과로 만든 new cable lat lon
+    # - [48.49216073,-4.50390777]
 #   : Lat = 48.49213419, Lon = -4.50418694
 #    Last Point (End)    : Lat = 48.49216073, Lon = -4.50390777
-#     - [48.492153257281196,-4.50372492476573]  # yellow =non armored
-#     - [48.492119275973415,-4.504077939451238]
+    # - [48.492153257281196,-4.50372492476573]  # yellow =non armored
+    # - [48.492119275973415,-4.504077939451238]
 # # latitude: 48.49212065888041
 # longitude: -4.504076366440147
 # latitude: 48.492119275973415
@@ -102,8 +160,8 @@ navigation:
 
     # B의 lon이 A보다 커야 (덜 음수, 더 동쪽) latlonCable:
     #27 112524
-    # - [48.491801341522, -4.501275196614] # Point A (extended)
-    # - [48.492377545753, -4.506719383914] # Point B (extended)
+    - [48.491801341522, -4.501275196614] # Point A (extended)
+    - [48.492377545753, -4.506719383914] # Point B (extended)
     # [lat_A, lon_A]
     # [lat_B, lon_B]
     # 24 1236
@@ -138,15 +196,15 @@ polar:
   range_tot: 10                # 최대 거리 (m)
   flag_theta_irregulier: 0     # 0: 정규(BlueView), 1: 비정규
   resol: 0.05                  # 해상도 (dx, dy 계산용)
-  downsample_scale: 2          # 소나 이미지 다운샘플링 비율 (1: 비활성, 2: 1/2 다운샘플링)
+  downsample_scale: 1          # 소나 이미지 다운샘플링 비율 (1: 비활성, 2: 1/2 다운샘플링)
 
 # 4. [processing/normalization.py] - 이미지 밝기 보정
 normalization:
   flag_norm_globale: 2         # 0: 미적용, 1: 파일 기반 적용, 2: 실시간 동적 노말라이제이션(EMA)
   online_alpha: 0.02           # 실시간 노말 업데이트 속도 (기본값: 0.02, 약 100핑 평균)
   loc_norm_globale: "data"
-  fic_norm_globale: "Jul_15_2026_153459_high_polaire_ping0a1413.mat" #"Mar_27_2026_112524_2_0_blw_polaire_ping1a1795.mat"
-  #fic_norm_globale: #"Mar_27_2026_112524_2_0_blw_polaire_ping1a1795.mat" #"Mar_27_2026_114435_2_1_blw_polaire_ping1a1712.mat"
+  #fic_norm_globale: "Jul_15_2026_153459_high_polaire_ping0a1413.mat" #"Mar_27_2026_112524_2_0_blw_polaire_ping1a1795.mat"
+  fic_norm_globale: "Mar_27_2026_112524_2_0_blw_polaire_ping1a1795.mat" #"Mar_27_2026_114435_2_1_blw_polaire_ping1a1712.mat"
   # fic_norm_globale: "Jan_19_2026_155501_1_0_blw_polaire_ping1a1793.mat"
   type_img: 0                  # 0: nat, 1: dB, 2: centibel
   fact_t_img: 1                # 로그 변환 보정 계수
@@ -156,7 +214,7 @@ mosaic:
   flag_FLS_mos: 1           # 1: 생성, 0: 로드
   flag_polar: 0
   blend_mode: 'average'          # 'max': 고선명(MIP), 'average': 노이즈 제거
-  Nping_mos: 5             # 모자이크 윈도우 크기
+  Nping_mos: 10             # 모자이크 윈도우 크기
   dist_min_sonar: 3            # 지도상 근거리 노이즈 제거 (m)
   dist_max_sonar: -1           # -1: 전체 사거리 사용
   flag_rotate_cable: 1      # 케이블ㅇ 방향 회전 여부
@@ -164,7 +222,7 @@ mosaic:
   cap_cable: "auto"            # 회전 각도 (숫자 또는 "auto")
   icrop_mos: 1                 # 외곽 자르기 여부
   opt_reduit_img_detec: 1      # 탐지 영역 제한 여부 (MATLAB: opt_reduit_img_detec)
-  dist_min_detec: 5           # 탐지 제외 근거리 (m)  (MATLAB: dist_min_detec)
+  dist_min_detec: 3           # 탐지 제외 근거리 (m)  (MATLAB: dist_min_detec)
   dist_max_detec: 10          # 탐지 한계 원거리 (m)  (MATLAB: dist_max_detec)
   loc_save: "./save_temp/pour_mos"
   pas : 1
@@ -204,7 +262,7 @@ tracking:
 
 # 8. [visualization/viz_manager.py] - 화면 출력 및 UI
 visualization:
-  enable_viewer: 1          # 1: 뷰어 활성화, 0: 뷰어 비활성화 (발열/연산 대폭 감소)
+  enable_viewer: 0          # 1: 뷰어 활성화, 0: 뷰어 비활성화 (발열/연산 대폭 감소)
   wait_ms: 1                  # cv2.waitKey 대기 시간 (ms, 높을수록 천천히 재생하여 발열 감소)
   update_interval: 1           # 뷰어 업데이트 주기 (N 핑마다 업데이트하여 발열 감소)
   caxis_lim: [0, 3000]         # 밝기 대비 범위
@@ -213,4 +271,20 @@ visualization:
   PosFig: [1, 49, 1536, 740.8] # 창 위치/크기 
   colormap: "sand"           
   sand_mat_path: 'data/sand3.mat' #"C:\\Users\\HYEJOO KWON\\.vscode\\Ensta\\data\\sand3.mat"
-  flag_plot_gt_coords: 0       # 1: cable_coords.npy의 실제 GT 좌표를 'x' 점으로 플로팅, 0: 기존 2개 점 연결 보간 방식
+  flag_plot_gt_coords: 1       # 1: cable_coords.npy의 실제 GT 좌표를 'x' 점으로 플로팅, 0: 기존 2개 점 연결 보간 방식
+
+# 9. [tracking/gradient_tracker.py] - 그래디언트 기반 탐지 및 추적 파라미터
+gradient_tracking:
+  loc_save: "./gradient_save"
+  border_px: 10
+  ksize: 5
+  grad_percentile: 90
+  min_area: 89
+  r_thresh_margin: 1.2
+  along_margin: 1.2
+  max_miss: 3
+  min_age: 5
+  dir_thresh: 0.99
+  w_length: 0.7
+  w_thinness: 0.3
+  top_k: 100
